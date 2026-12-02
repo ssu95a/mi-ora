@@ -1,13 +1,11 @@
 CREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.0.0} {19.11.2026} Sulimoff$';
-
+   
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.0} {19.11.2026} Sulimoff$';
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
    RET_OK   CONSTANT PLS_INTEGER :=  0;
-
 
    /*
       Oracle-эквивалент составного результата MI_0202_srv.get_item_row.
@@ -45,9 +43,11 @@ IS
    /*
       Полный контракт PG apply_request с идентификаторами созданных строк.
 
-      Вся операция атомарна. В отличие от PG-порта автономные транзакции не
-      используются: Java/caller владеет COMMIT/ROLLBACK, пакет — только своим
-      savepoint. При любом отказе ФПЗ созданные MI_REQ/MI_0202/person/address
+      Вся операция атомарна. 
+      В отличие от PG-порта автономные транзакции не используются: 
+         Java/caller владеет COMMIT/ROLLBACK, пакет — только своим savepoint. 
+         При любом отказе ФПЗ созданные MI_REQ/MI_0202/person/address
+         
       откатываются до savepoint.
    */
    PROCEDURE apply_Request (
@@ -95,28 +95,22 @@ IS
 
 END MI_0202_Api;
 /
-
-
 CREATE OR REPLACE PACKAGE BODY MI_0202_Api
 IS
-
+   --
    cInf_Id    CONSTANT MI_INF.INF_ID%TYPE := 202;
    cFps_Check CONSTANT VARCHAR2(100)       := 'SMEV.202.CHECK';
    cLogger    CONSTANT VARCHAR2(64)        := 'mi.0202';
-
+   
    cApp_Error_Code CONSTANT PLS_INTEGER := -20003;
 
    e_Rollback_Failed EXCEPTION;
    PRAGMA EXCEPTION_INIT(e_Rollback_Failed, -20003);
 
 
-   g_log CONSTANT MI_Logger_T :=
-      MI_Logger_T(
-         p_logger_name  => cLogger,
-         p_package_name => $$PLSQL_UNIT
-      );
+   g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
-
+   /* */
    TYPE Person_Data_t IS RECORD
    (
       last_name        MI_PERSON.LAST_NAME%TYPE,
@@ -136,7 +130,7 @@ IS
    );
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE rollback_Or_Raise (
       p_name  IN OUT NOCOPY DCL.T_Name,
       p_log   IN            MI_Logger_T
@@ -169,7 +163,7 @@ IS
    END rollback_Or_Raise;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -178,7 +172,7 @@ IS
    END get_Version;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION success_Result (
       p_code     IN VARCHAR2,
       p_info     IN VARCHAR2,
@@ -203,7 +197,7 @@ IS
    END success_Result;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION failure_Result (
       p_code     IN VARCHAR2,
       p_info     IN VARCHAR2,
@@ -226,7 +220,7 @@ IS
    END failure_Result;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION failure_From_Cause (
       p_code     IN VARCHAR2,
       p_info     IN VARCHAR2,
@@ -251,7 +245,7 @@ IS
    END failure_From_Cause;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION null_If_Empty (
       p_value IN VARCHAR2
    )
@@ -262,7 +256,7 @@ IS
    END null_If_Empty;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION is_Json_Object (
       p_json IN CLOB
    )
@@ -292,7 +286,7 @@ IS
    END is_Json_Object;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION parse_Date (
       p_value IN VARCHAR2
    )
@@ -307,7 +301,7 @@ IS
    END parse_Date;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION parse_Timestamp_Tz (
       p_value IN VARCHAR2
    )
@@ -370,7 +364,7 @@ IS
    END parse_Timestamp_Tz;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION hex_Digit (
       p_value IN PLS_INTEGER
    )
@@ -381,7 +375,7 @@ IS
    END hex_Digit;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION json_Escape (
       p_value IN VARCHAR2
    )
@@ -424,7 +418,7 @@ IS
    END json_Escape;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION json_String (
       p_value IN VARCHAR2
    )
@@ -439,7 +433,7 @@ IS
    END json_String;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION json_Person (
       p_person IN Person_Data_t
    )
@@ -472,21 +466,15 @@ IS
    END json_Person;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE read_Person (
       p_person_json IN  VARCHAR2,
       p_person      OUT Person_Data_t
    )
    IS
    BEGIN
-      SELECT JSON_VALUE(
-                p_person_json,
-                '$.lastName' RETURNING VARCHAR2(50) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.firstName' RETURNING VARCHAR2(50) ERROR ON ERROR
-             ),
+      SELECT JSON_VALUE( p_person_json, '$.lastName' RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.firstName' RETURNING VARCHAR2(50) ERROR ON ERROR),
              JSON_VALUE(
                 p_person_json,
                 '$.middleName' RETURNING VARCHAR2(50) ERROR ON ERROR

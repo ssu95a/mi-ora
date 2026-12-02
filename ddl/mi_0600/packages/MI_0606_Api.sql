@@ -136,29 +136,29 @@ IS
       Ответ DOCUMENT_SUBMITTED на SEND_DOCUMENT.
 
       SUCCESS является промежуточным ACK:
-             request остаётся SENT.
+              request остаётся SENT.
 
       ERROR / VALIDATION_ERROR считаются терминальным business outcome:
-         item -> FAIL;
-         request -> DONE.
+              item -> FAIL;
+              request -> DONE.
 
       Переход RSD_OUTFILES.REC_STATE из 2 в 5 здесь пока не выполняется:
-         terminal semantics source row требует отдельного подтверждения.
-      
+              terminal semantics source row требует отдельного подтверждения.
    */
    PROCEDURE apply_Document_Submitted (
-      p_request_uuid   IN  MI_REQ.EXTERNAL_UUID%TYPE,
-      p_message_uuid   IN  MI_REQ.MESSAGE_UUID%TYPE,
-      p_doc_key        IN  MI_0600.EXTERNAL_UUID%TYPE,
+   
+      p_request_uuid  IN  MI_REQ.EXTERNAL_UUID%TYPE,
+      p_message_uuid  IN  MI_REQ.MESSAGE_UUID%TYPE,
+      p_doc_key       IN  MI_0600.EXTERNAL_UUID%TYPE,
 
-      p_status         IN  VARCHAR2,
-      p_response_time  IN  TIMESTAMP WITH TIME ZONE,
+      p_status        IN  VARCHAR2,
+      p_response_time IN  TIMESTAMP WITH TIME ZONE,
 
-      p_req_id         OUT MI_REQ.REQ_ID%TYPE,
-      p_itm_id         OUT MI_0600.ITM_ID%TYPE,
+      p_req_id        OUT MI_REQ.REQ_ID%TYPE,
+      p_itm_id        OUT MI_0600.ITM_ID%TYPE,
 
-      p_ret_code       OUT NUMBER,
-      p_ret_info       OUT VARCHAR2
+      p_ret_code      OUT NUMBER,
+      p_ret_info      OUT VARCHAR2
    );
 
 
@@ -468,10 +468,7 @@ IS
    )
    IS
    BEGIN
-      IF NOT MI_Transaction.rollback_Savepoint(
-                p_name => p_name,
-                p_log  => g_log
-             )
+      IF NOT MI_Transaction.rollback_Savepoint( p_name => p_name, p_log  => g_log  )
       THEN
          raise_Technical_Error(
             p_code => p_code,
@@ -1024,30 +1021,27 @@ IS
       IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_request_uuid))
       THEN
          raise_Technical_Error (
-            p_code => 'MI_0606_INVALID_REQUEST_UUID',
-            p_info => 'DOCUMENT_SUBMITTED request UUID must be valid',
-            p_details 
-                   => 'Ошибочное значение p_request_uuid ' || nvl(p_request_uuid,'<null>') || '. Ожидается UUID'
+            p_code     => 'MI_0606_INVALID_REQUEST_UUID',
+            p_info     => 'DOCUMENT_SUBMITTED request UUID must be valid',
+            p_details  => 'Ошибочное значение p_request_uuid ' || nvl(p_request_uuid,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
       IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
       THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_INVALID_MESSAGE_UUID',
-            p_info => 'DOCUMENT_SUBMITTED message UUID must be valid',
-            p_details 
-                   => 'Ошибочное значение p_message_uuid ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
+         raise_Technical_Error (
+            p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
+            p_info    => 'DOCUMENT_SUBMITTED message UUID must be valid',
+            p_details => 'Ошибочное значение p_message_uuid ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
       IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_doc_key))
       THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_INVALID_DOC_KEY',
-            p_info => 'DOCUMENT_SUBMITTED docKey must be valid',
-            p_details 
-                   => 'Ошибочное значение p_doc_key ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
+         raise_Technical_Error (
+            p_code    => 'MI_0606_INVALID_DOC_KEY',
+            p_info    => 'DOCUMENT_SUBMITTED docKey must be valid',
+            p_details => 'Ошибочное значение p_doc_key ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
@@ -1063,10 +1057,9 @@ IS
       IF l_status IS NULL OR l_status NOT IN ( 'SUCCESS', 'ERROR', 'VALIDATION_ERROR' )
       THEN
          raise_Technical_Error(
-            p_code => 'MI_0606_UNSUPPORTED_SUBMITTED_STATUS',
-            p_info => 'Unsupported DOCUMENT_SUBMITTED.status=' || NVL(p_status, '<NULL>'),
-            p_details 
-                   => 'Ошибочное значение status ' || nvl(p_status,'<null>') || '. Ожидается: SUCCESS, ERROR, VALIDATION_ERROR'
+            p_code    => 'MI_0606_UNSUPPORTED_SUBMITTED_STATUS',
+            p_info    => 'Unsupported DOCUMENT_SUBMITTED.status=' || NVL(p_status, '<NULL>'),
+            p_details => 'Ошибочное значение status ' || nvl(p_status,'<null>') || '. Ожидается: SUCCESS, ERROR, VALIDATION_ERROR'
          );
       END IF;
 
@@ -1089,7 +1082,8 @@ IS
             p_itm_id       => p_itm_id,
             p_status_cd    => l_status_cd,
             p_current_msg  => l_current_msg,
-            p_correlation_id => l_correlation_id
+            p_correlation_id 
+                           => l_correlation_id
          );
 
       EXCEPTION
@@ -1103,11 +1097,12 @@ IS
             RETURN;
       END;
 
-      l_log.context(
-         p_inf_id         => cInfId,
-         p_req_id         => p_req_id,
-         p_itm_id         => p_itm_id,
-         p_correlation_id => l_correlation_id
+      l_log.context (
+         p_inf_id => cInfId,
+         p_req_id => p_req_id,
+         p_itm_id => p_itm_id,
+         p_correlation_id 
+                  => l_correlation_id
       );
 
       -- SUCCESS является промежуточным ACK.
@@ -1120,10 +1115,7 @@ IS
             p_ret_code := RET_OK;
             p_ret_info := 'DOCUMENT_SUBMITTED SUCCESS accepted';
 
-            l_log.info(
-               p_message_text => p_ret_info,
-               p_action_code  => 'submitted'
-            );
+            l_log.info( p_message_text => p_ret_info, p_action_code  => 'submitted' );
 
             RETURN;
             
@@ -1150,7 +1142,7 @@ IS
       END IF;
 
       -- ERROR / VALIDATION_ERROR: текущий provisional terminal contract.
-      apply_Terminal_Result(
+      apply_Terminal_Result (
          p_req_id        => p_req_id,
          p_itm_id        => p_itm_id,
          p_status_cd     => l_status_cd,
@@ -1266,24 +1258,13 @@ IS
          );
       END IF;
 
+      l_state := UPPER(TRIM(p_state));
 
-      l_state :=
-         UPPER(TRIM(p_state));
-
-
-      IF l_state IS NULL
-         OR l_state NOT IN (
-            'PROCESSED',
-            'ERROR_STATE',
-            'ERROR_INTERNAL',
-            'ERROR_PROCESSING'
-         )
+      IF l_state IS NULL OR l_state NOT IN ( 'PROCESSED', 'ERROR_STATE', 'ERROR_INTERNAL', 'ERROR_PROCESSING' )
       THEN
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0606_UNSUPPORTED_DOCUMENT_STATE',
-            p_info =>
-                  'Unsupported DOCUMENT_STATUS.state='
-               || NVL(l_state, '<NULL>')
+            p_info => 'Unsupported DOCUMENT_STATUS.state=' || NVL(l_state, '<NULL>')
          );
       END IF;
 
@@ -1305,14 +1286,15 @@ IS
 
             p_req_id        => p_req_id,
             p_itm_id        => p_itm_id,
+            
             p_status_cd     => l_status_cd,
             p_current_msg   => l_current_msg,
-            p_correlation_id => l_correlation_id
+            p_correlation_id=> l_correlation_id
          );
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            rollback_For_Result;
+            rollback_For_Result();
 
             p_ret_code := RET_NO_DATA;
             p_ret_info := 'SEND_DOCUMENT item not found';
@@ -1358,7 +1340,7 @@ IS
       );
 
       IF p_ret_code IS NULL OR p_ret_code <> RET_OK THEN
-         rollback_For_Result;
+         rollback_For_Result();
       ELSE
          l_log.info(
             p_message_text => 'DOCUMENT_STATUS applied',
@@ -1370,12 +1352,7 @@ IS
    EXCEPTION
       WHEN OTHERS THEN
          
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_savepoint,
-               p_log  => l_log
-            );
-
+         l_rollback_ok := MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log );
          l_log.error (
             p_message_text => 'apply_Document_Status failed',
             p_action_code  => 'document_status',
@@ -1439,24 +1416,21 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-
       IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_request_uuid))
       THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_INVALID_REQUEST_UUID',
-            p_info => 'FAULT request UUID must be valid',
-            p_details 
-                   => 'Ошибочное значение p_request_uuid ' || nvl(p_request_uuid,'<null>') || '. Ожидается UUID'
+         raise_Technical_Error (
+            p_code    => 'MI_0606_INVALID_REQUEST_UUID',
+            p_info    => 'FAULT request UUID must be valid',
+            p_details => 'Ошибочное значение p_request_uuid ' || nvl(p_request_uuid,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
       IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
       THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_INVALID_MESSAGE_UUID',
-            p_info => 'FAULT message UUID must be valid',
-            p_details 
-                   => 'Ошибочное значение p_message_uuid ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
+         raise_Technical_Error (
+            p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
+            p_info    => 'FAULT message UUID must be valid',
+            p_details => 'Ошибочное значение p_message_uuid ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
@@ -1470,7 +1444,7 @@ IS
       l_fault_code := UPPER(TRIM(p_fault_code));
 
       IF l_fault_code IS NULL THEN
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0606_FAULT_CODE_REQUIRED',
             p_info => 'FAULT.faultCode must not be empty'
          );
@@ -2078,46 +2052,28 @@ IS
          которое разрешено capture.
       */
       IF l_scan_max < l_max_count THEN
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0606_INVALID_CAPTURE_PROPERTY',
-            p_info =>
-                  'CAPTURE_SCAN_MAX='
-               || l_scan_max
-               || ' must be >= CAPTURE_MAX_FILES='
-               || l_max_count
+            p_info => 'CAPTURE_SCAN_MAX=' || l_scan_max || ' must be >= CAPTURE_MAX_FILES=' || l_max_count
          );
       END IF;
 
+      l_log.enter_f( p_function_name => 'capture_Pending', p_message_text  => 'max_count=' || l_max_count || ', scan_max=' || l_scan_max );
 
-      l_log.enter_f(
-         p_function_name => 'capture_Pending',
-         p_message_text  =>
-               'max_count='
-            || l_max_count
-            || ', scan_max='
-            || l_scan_max
-      );
-
-
-      ------------------------------------------------------------------------
       -- Technical failure должен удалить весь batch этого вызова.
-      ------------------------------------------------------------------------
       DCL.SavePoint(l_savepoint_name);
 
       IF l_savepoint_name IS NULL THEN
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0606_CAPTURE_SAVEPOINT_UNAVAILABLE',
             p_info => 'DCL did not create the capture_Pending savepoint'
          );
       END IF;
 
-
       OPEN c_source;
-
 
       LOOP
          EXIT WHEN l_scanned_count >= l_scan_max;
-
 
          FETCH c_source
           INTO l_source.id,
@@ -2128,19 +2084,12 @@ IS
                l_source.task_id,
                l_source.doc_key;
 
-
          EXIT WHEN c_source%NOTFOUND;
 
+         l_scanned_count := l_scanned_count + 1;
 
-         l_scanned_count :=
-            l_scanned_count + 1;
-
-
-         ---------------------------------------------------------------------
-         -- REC_STATE=0 + existing MI journal является нарушением атомарности.
-         -- Не лечим данные молча.
-         ---------------------------------------------------------------------
-         IF find_Existing_Source(
+         -- REC_STATE=0 + existing MI journal является нарушением атомарности. Не лечим данные молча.
+         IF find_Existing_Source (
                p_outfile_id => l_source.id,
                p_req_id     => l_existing_req_id,
                p_itm_id     => l_existing_itm_id
@@ -2148,25 +2097,16 @@ IS
          THEN
             raise_Technical_Error(
                p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
-               p_info =>
-                     'RSD_OUTFILES remains pending but MI journal exists'
-                  || '; outfile_id='
-                  || l_source.id
-                  || '; req_id='
-                  || l_existing_req_id
-                  || '; itm_id='
-                  || l_existing_itm_id
-            );
+               p_info => 'RSD_OUTFILES remains pending but MI journal exists' || '; outfile_id=' || l_source.id 
+                         || '; req_id=' || l_existing_req_id || '; itm_id=' || l_existing_itm_id );
          END IF;
-
 
          l_req_id       := NULL;
          l_itm_id       := NULL;
          l_row_ret_code := RET_FAIL;
          l_row_ret_info := NULL;
 
-
-         create_Request_Impl(
+         create_Request_Impl (
             p_source   => l_source,
 
             p_req_id   => l_req_id,
@@ -2178,18 +2118,12 @@ IS
 
 
          IF l_row_ret_code = RET_OK THEN
-            p_captured_count :=
-               p_captured_count + 1;
-
+            p_captured_count := p_captured_count + 1;
 
             EXIT WHEN p_captured_count >= l_max_count;
 
-
-         ELSIF l_row_ret_code IN (
-                  RET_FAIL,
-                  RET_UNSUPPORTED_FILE_TYPE
-               )
-         THEN
+            ELSIF l_row_ret_code IN ( RET_FAIL, RET_UNSUPPORTED_FILE_TYPE )
+            THEN
             /*
                Ошибка конкретной business source row.
 
@@ -2199,9 +2133,7 @@ IS
                CAPTURE_SCAN_MAX не позволяет бесконечно обходить
                произвольное количество плохих записей.
             */
-            p_skipped_count :=
-               p_skipped_count + 1;
-
+            p_skipped_count := p_skipped_count + 1;
 
             l_log.warn(
                p_message_text => 'RSD_OUTFILES row skipped',
@@ -2216,7 +2148,6 @@ IS
                      || l_row_ret_info
                   )
             );
-
 
          ELSE
             /*
@@ -2238,25 +2169,10 @@ IS
          END IF;
       END LOOP;
 
-
       CLOSE c_source;
 
-
       p_ret_code := RET_OK;
-
-      p_ret_info :=
-         SUBSTR(
-               'MI_0606 capture completed'
-            || '; captured='
-            || p_captured_count
-            || '; skipped='
-            || p_skipped_count
-            || '; scanned='
-            || l_scanned_count,
-            1,
-            4000
-         );
-
+      p_ret_info := SUBSTR( 'MI_0606 capture completed' || '; captured=' || p_captured_count || '; skipped=' || p_skipped_count || '; scanned=' || l_scanned_count, 1, 4000 );
 
       l_log.info(
          p_message_text => 'MI_0606 capture completed',
@@ -2272,29 +2188,24 @@ IS
             )
       );
 
-
       l_log.exit_f(
          p_function_name => 'capture_Pending',
          p_message_text  => p_ret_info
       );
 
-
    EXCEPTION
       WHEN OTHERS THEN
          l_sqlerrm := SQLERRM;
 
-
          IF c_source%ISOPEN THEN
             CLOSE c_source;
          END IF;
-
 
          l_rollback_ok :=
             MI_Transaction.rollback_Savepoint(
                p_name => l_savepoint_name,
                p_log  => l_log
             );
-
 
          l_log.error(
             p_message_text => 'capture_Pending failed',
@@ -2315,6 +2226,7 @@ IS
 
 
          RAISE;
+         
    END capture_Pending;
 
 END MI_0606_Api;

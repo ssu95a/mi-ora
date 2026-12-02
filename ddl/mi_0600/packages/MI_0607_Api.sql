@@ -3,8 +3,7 @@ IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
 
-   VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.6.0} {25.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.6.0} {25.11.2026} Sulimoff$';
 
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;

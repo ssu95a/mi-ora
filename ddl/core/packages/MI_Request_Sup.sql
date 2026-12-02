@@ -89,10 +89,7 @@ IS
       l_payload_count PLS_INTEGER;
    BEGIN
       IF TRIM(p_item_table) IS NULL THEN
-         RAISE_APPLICATION_ERROR(
-            cErrorCode,
-            'p_item_table must not be NULL or blank'
-         );
+         RAISE_APPLICATION_ERROR( cErrorCode, 'p_item_table must not be NULL or blank' );
       END IF;
 
       l_table_name :=

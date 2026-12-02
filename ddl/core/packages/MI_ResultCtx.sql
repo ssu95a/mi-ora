@@ -3,9 +3,7 @@ IS
    PRAGMA SERIALLY_REUSABLE;
 
 
-   VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.4.0} {23.11.2026} Sulimoff$';
-
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {02.12.2026} Sulimoff$';
 
    cResult_Success CONSTANT VARCHAR2(100) := 'SUCCESS';
    cResult_Error   CONSTANT VARCHAR2(100) := 'ERROR';
@@ -56,10 +54,12 @@ IS
    );
 
 
+   /* */
    FUNCTION get_Version
       RETURN VARCHAR2;
 
 
+   /* */   
    FUNCTION success (
       p_code     IN VARCHAR2 DEFAULT NULL,
       p_info     IN VARCHAR2 DEFAULT 'Завершено успешно',
@@ -68,6 +68,7 @@ IS
       RETURN exec_Result_t;
 
 
+   /* */
    FUNCTION failure (
       p_code          IN VARCHAR2 DEFAULT NULL,
       p_info          IN VARCHAR2 DEFAULT 'Операция завершилась ошибкой',
@@ -79,13 +80,13 @@ IS
    )
       RETURN exec_Result_t;
 
-
+   /* */
    FUNCTION is_Success (
       p_result IN exec_Result_t
    )
       RETURN BOOLEAN;
 
-
+   /* */
    FUNCTION is_Failed (
       p_result IN exec_Result_t
    )
@@ -167,11 +168,12 @@ IS
    FUNCTION has_Current_Result
       RETURN BOOLEAN;
 
-
+   /* */
    FUNCTION current_Result
       RETURN exec_Result_t;
 
 
+   /* */
    PROCEDURE clear_Current;
 
 
@@ -240,7 +242,6 @@ IS
 
 END MI_ResultCtx;
 /
-
 CREATE OR REPLACE PACKAGE BODY MI_ResultCtx
 IS
    PRAGMA SERIALLY_REUSABLE;
@@ -406,7 +407,7 @@ IS
    END failure;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION is_Success (
       p_result IN exec_Result_t
    )
@@ -421,7 +422,7 @@ IS
    END is_Success;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION is_Failed (
       p_result IN exec_Result_t
    )
@@ -432,7 +433,7 @@ IS
    END is_Failed;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE put_Parameter (
       p_result  IN OUT NOCOPY exec_Result_t,
       p_name    IN VARCHAR2,
@@ -446,7 +447,7 @@ IS
    END put_Parameter;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE put_Number (
       p_result  IN OUT NOCOPY exec_Result_t,
       p_name    IN VARCHAR2,
@@ -464,7 +465,7 @@ IS
    END put_Number;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION result_Number (
       p_result  IN exec_Result_t,
       p_name    IN VARCHAR2
@@ -479,7 +480,7 @@ IS
    END result_Number;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE export_Jdbc_Result (
       p_result        IN  exec_Result_t,
       p_success_code  IN  NUMBER,
@@ -520,7 +521,7 @@ IS
    END export_Jdbc_Result;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE response_Parse_Error (
       p_message IN VARCHAR2
    )
@@ -532,7 +533,8 @@ IS
       );
    END response_Parse_Error;
 
-   ---------------------------------------------------------------------------
+
+   /* */
    PROCEDURE parse_Json_Parameters (
       p_json        IN     CLOB,
       p_parameters  IN OUT NOCOPY MI_Utils.ParameterList_t
@@ -607,7 +609,7 @@ IS
    END parse_Json_Parameters;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION result_From_Xml (
       p_xml              IN CLOB,
       p_expected_action  IN VARCHAR2
@@ -757,7 +759,7 @@ IS
    END result_From_Xml;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION oracle_Error_Code (
       p_sqlcode IN PLS_INTEGER
    )
@@ -778,7 +780,7 @@ IS
    END oracle_Error_Code;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION current_Error_Details
       RETURN CLOB
    IS
@@ -809,7 +811,7 @@ IS
    END current_Error_Details;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION wrapped_Cause_Details (
       p_result IN exec_Result_t
    )
@@ -855,7 +857,7 @@ IS
    END wrapped_Cause_Details;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE raise_Error (
       p_result IN exec_Result_t
    )
@@ -870,58 +872,28 @@ IS
          RETURN;
       END IF;
 
-
       l_result := p_result;
-
       l_result.is_success := FALSE;
 
       IF l_result.result_code IS NULL THEN
          l_result.result_code := cResult_Error;
       ELSE
-         l_result.result_code :=
-            SUBSTR(
-               l_result.result_code,
-               1,
-               100
-            );
+         l_result.result_code := SUBSTR( l_result.result_code, 1, 100 );
       END IF;
 
-      l_result.result_info :=
-         SUBSTR(
-            l_result.result_info,
-            1,
-            300
-         );
-
-      l_result.cause_code :=
-         SUBSTR(
-            l_result.cause_code,
-            1,
-            100
-         );
-
-      l_result.cause_info :=
-         SUBSTR(
-            l_result.cause_info,
-            1,
-            2000
-         );
-
+      l_result.result_info := SUBSTR( l_result.result_info, 1, 300 );
+      l_result.cause_code  := SUBSTR( l_result.cause_code,  1, 100 );
+      l_result.cause_info  := SUBSTR( l_result.cause_info,  1, 2000);
 
       set_Current(l_result);
-
 
       l_message := l_result.result_code;
 
       IF l_result.result_info IS NOT NULL THEN
-         l_message :=
-            l_message
-            || ': '
-            || l_result.result_info;
+         l_message := l_message || ': ' || l_result.result_info;
       END IF;
 
-
-      RAISE_APPLICATION_ERROR(
+      RAISE_APPLICATION_ERROR (
          cResult_Failed_Code,
          SUBSTR(l_message, 1, 2000)
       );
@@ -929,7 +901,7 @@ IS
    END raise_Error;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE raise_Error (
       p_code          IN VARCHAR2,
       p_info          IN VARCHAR2 DEFAULT 'Операция завершилась ошибкой',
@@ -953,10 +925,11 @@ IS
          );
 
       raise_Error(l_result);
+      
    END raise_Error;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION from_Exception (
       p_sqlcode IN PLS_INTEGER,
       p_sqlerrm IN VARCHAR2,
@@ -969,15 +942,13 @@ IS
    IS
       l_result exec_Result_t;
    BEGIN
-      /*
-         Наш transport exception: возвращаем исходный structured result.
-      */
+   
+      /* Наш transport exception: возвращаем исходный structured result. */
       IF p_sqlcode = cResult_Failed_Code
          AND g_has_current
       THEN
          RETURN g_exec_result;
       END IF;
-
 
       l_result :=
          failure(
@@ -997,7 +968,7 @@ IS
    END from_Exception;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION wrap_Exception (
       p_cause   IN exec_Result_t,
 
@@ -1020,14 +991,11 @@ IS
             p_cause_details => wrapped_Cause_Details(p_cause)
          );
 
-
-      /*
-         Технический контекст исходной ошибки не теряем.
-      */
+      /* Технический контекст исходной ошибки не теряем. */
       l_result.parameters := p_cause.parameters;
 
-
       RETURN l_result;
+      
    END wrap_Exception;
 
 END MI_ResultCtx;
