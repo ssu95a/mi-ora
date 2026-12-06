@@ -10,6 +10,7 @@ PROMPT ============================================================
    source under packages, types, views and triggers is listed here.
 
    Table DDL is intentionally outside this deployment unit.
+   Apply ddl/mi_0600/migrations/MI_0600_Incoming_Handoff.sql first.
 */
 
 
@@ -98,6 +99,10 @@ SHOW ERRORS PACKAGE BODY MI_0202_Api
 SHOW ERRORS PACKAGE MI_0600_Api
 SHOW ERRORS PACKAGE BODY MI_0600_Api
 
+@ddl/mi_0600/packages/MI_0600_Inbox_Api.sql
+SHOW ERRORS PACKAGE MI_0600_Inbox_Api
+SHOW ERRORS PACKAGE BODY MI_0600_Inbox_Api
+
 @ddl/mi_0600/packages/MI_0606_Api.sql
 SHOW ERRORS PACKAGE MI_0606_Api
 SHOW ERRORS PACKAGE BODY MI_0606_Api
@@ -113,6 +118,9 @@ PROMPT ------------------------------------------------------------
 
 @ddl/mi_0007/views/V_MI_0007.sql
 SHOW ERRORS VIEW V_MI_0007
+
+@ddl/mi_0600/views/V_MI_0600_INCOMING_READY.sql
+SHOW ERRORS VIEW V_MI_0600_INCOMING_READY
 
 
 PROMPT ------------------------------------------------------------
