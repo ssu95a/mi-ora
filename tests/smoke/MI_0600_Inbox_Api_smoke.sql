@@ -11,6 +11,12 @@ DECLARE
    l_received   BLOB;
    l_incoming   MI_0600.ITM_ID%TYPE;
    l_outgoing   MI_0600.ITM_ID%TYPE;
+   l_message_only MI_0600.ITM_ID%TYPE;
+   l_repeated   MI_0600.ITM_ID%TYPE;
+   l_original_request_uuid MI_REQ.ORIGINAL_REQ_UUID%TYPE := MI_Utils.uuid_V7;
+   l_message_uuid MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
+   l_archive_name MI_0600.CZIP_NAME%TYPE := 'SMOKE_' || MI_Utils.uuid_V7 || '.zip';
+   l_message_archive_name MI_0600.CZIP_NAME%TYPE := 'SMOKE_' || MI_Utils.uuid_V7 || '.zip';
    l_ret_code   NUMBER;
    l_taken_at   MI_0600.TAKEN_AT%TYPE;
 
@@ -22,7 +28,13 @@ DECLARE
       END IF;
    END assert_True;
 
-   FUNCTION create_Archive(p_inf_id IN NUMBER)
+   FUNCTION create_Archive(
+      p_inf_id IN NUMBER,
+      p_zip_name IN MI_0600.CZIP_NAME%TYPE DEFAULT 'SMOKE_' || MI_Utils.uuid_V7 || '.zip',
+      p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE DEFAULT NULL,
+      p_message_uuid IN MI_REQ.MESSAGE_UUID%TYPE DEFAULT MI_Utils.uuid_V7,
+      p_expected_code IN NUMBER DEFAULT MI_0600_Api.RET_OK
+   )
       RETURN MI_0600.ITM_ID%TYPE
    IS
       l_req_id     MI_REQ.REQ_ID%TYPE;
@@ -32,13 +44,13 @@ DECLARE
    BEGIN
       MI_0600_Api.create_Request(
          p_inf_id            => p_inf_id,
-         p_czip_name         => 'SMOKE_' || MI_Utils.uuid_V7 || '.zip',
+         p_czip_name         => p_zip_name,
          p_bzip_data         => l_zip,
          p_izip_size         => DBMS_LOB.getlength(l_zip),
          p_izip_files_count  => 1,
          p_file_names        => SYS.ODCIVARCHAR2LIST('doc.xml'),
-         p_original_req_uuid => MI_Utils.uuid_V7,
-         p_message_uuid      => MI_Utils.uuid_V7,
+         p_original_req_uuid => p_original_req_uuid,
+         p_message_uuid      => p_message_uuid,
          p_ctaxreq_id        => NULL,
          p_icreate_type      => 0,
          p_req_id            => l_req_id,
@@ -46,7 +58,7 @@ DECLARE
          p_ret_code          => l_code,
          p_ret_info          => l_info
       );
-      assert_True(l_code = MI_0600_Api.RET_OK, l_info);
+      assert_True(l_code = p_expected_code, l_info);
       RETURN l_itm_id;
    END create_Archive;
 
@@ -74,8 +86,12 @@ BEGIN
    DBMS_LOB.createtemporary(l_zip, TRUE);
    DBMS_LOB.writeappend(l_zip, UTL_RAW.LENGTH(c_zip), c_zip);
 
-   l_incoming := create_Archive(602);
+   l_incoming := create_Archive(602, l_archive_name, l_original_request_uuid);
    l_outgoing := create_Archive(601);
+   l_message_only := create_Archive(602, l_message_archive_name, p_message_uuid => l_message_uuid);
+   l_repeated := create_Archive(602, l_message_archive_name, p_message_uuid => l_message_uuid,
+                                p_expected_code => MI_0600_Api.RET_EXISTS);
+   assert_True(l_repeated = l_message_only, 'duplicate MESSAGE_UUID changed ITM_ID');
    assert_True(NOT is_Ready(l_incoming), 'unpublished archive is visible');
    assert_Unavailable(l_incoming);
 
@@ -93,6 +109,10 @@ BEGIN
    SELECT TAKEN_AT INTO l_taken_at FROM MI_0600 WHERE ITM_ID = l_incoming;
    assert_True(l_taken_at IS NOT NULL, 'timestamp missing');
    assert_True(NOT is_Ready(l_incoming), 'taken archive is still visible');
+   l_repeated := create_Archive(602, l_archive_name, l_original_request_uuid,
+                                p_expected_code => MI_0600_Api.RET_EXISTS);
+   assert_True(l_repeated = l_incoming, 'duplicate ORIGINAL_REQ_UUID changed ITM_ID');
+   assert_True(NOT is_Ready(l_incoming), 'repeat made a taken archive ready');
    assert_Unavailable(l_incoming);
 
    ROLLBACK TO before_take;

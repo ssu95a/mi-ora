@@ -25,8 +25,9 @@ IS
       исключением ORA-20022 / MI_0600_DUPLICATE_ARCHIVE. Существующие request,
       item, BLOB и список файлов не изменяются.
 
-      Для ответчиков 602/604/612 дополнительно распознаётся повтор по
-      ORIGINAL_REQ_UUID внутри того же INF_ID.
+      Для ответчиков 602/604/612 повтор определяется по ORIGINAL_REQ_UUID
+      внутри INF_ID, а при его отсутствии по MESSAGE_UUID. Для такого
+      повтора возвращаются идентификаторы существующего запроса и элемента.
 
       Package не выполняет COMMIT. 
       При ошибке откатывает только собственную работу через DCL.SavePoint/RollBack.
@@ -371,7 +372,7 @@ IS
          RETURN BOOLEAN
       IS
       BEGIN
-         IF p_original_req_uuid IS NULL THEN
+         IF p_original_req_uuid IS NULL AND p_message_uuid IS NULL THEN
             RETURN FALSE;
          END IF;
 
@@ -391,7 +392,10 @@ IS
                         STATUS_CD
                    FROM MI_REQ
                   WHERE INF_ID = p_inf_id
-                    AND ORIGINAL_REQ_UUID = TRIM(p_original_req_uuid)
+                    AND (
+                         ORIGINAL_REQ_UUID = TRIM(p_original_req_uuid)
+                         OR (p_original_req_uuid IS NULL AND MESSAGE_UUID = TRIM(p_message_uuid))
+                    )
                   ORDER BY REQ_ID
               )
              WHERE ROWNUM = 1;
@@ -424,13 +428,15 @@ IS
 
          l_log.info(
             p_message_text => 'Responder request already exists',
-            p_action_code  => 'duplicate_original_request'
+            p_action_code  => CASE WHEN p_original_req_uuid IS NULL
+                                   THEN 'duplicate_message'
+                                   ELSE 'duplicate_original_request' END
          );
 
          l_result :=
             success_Result(
                p_code         => 'MI_0600_REQUEST_EXISTS',
-               p_info         => 'Request for original request UUID already exists',
+               p_info         => 'Incoming request already exists',
                p_ret_code     => RET_EXISTS,
                p_req_id       => l_req_id,
                p_itm_id       => l_itm_id,
@@ -539,10 +545,6 @@ IS
 
       DCL.SavePoint( l_savepoint_name );
 
-      IF archive_Exists(l_czip_name) THEN
-         raise_Duplicate_Archive(l_czip_name);
-      END IF;
-
       IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
          l_log.exit_f(
             p_function_name => 'create_Request',
@@ -550,6 +552,10 @@ IS
          );
 
          RETURN l_result;
+      END IF;
+
+      IF archive_Exists(l_czip_name) THEN
+         raise_Duplicate_Archive(l_czip_name);
       END IF;
 
       l_request_result :=
@@ -567,6 +573,10 @@ IS
             p_name => l_savepoint_name,
             p_log  => l_log
          );
+
+         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+            RETURN l_result;
+         END IF;
 
          l_result :=
             MI_ResultCtx.wrap_Exception(
@@ -649,6 +659,10 @@ IS
             p_log  => l_log
          );
 
+         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+            RETURN l_result;
+         END IF;
+
          l_log.error(
             p_message_text => 'Duplicate final archive rejected',
             p_action_code  => 'duplicate_archive',
@@ -665,6 +679,10 @@ IS
             p_name => l_savepoint_name,
             p_log  => l_log
          );
+
+         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+            RETURN l_result;
+         END IF;
 
          /* UK_MI_0600__CZIP_NAME closes a concurrent capture race. */
          IF archive_Exists(l_czip_name) THEN
