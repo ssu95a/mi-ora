@@ -693,7 +693,7 @@ IS
          l_log.warn(
             p_message_text => 'Item result conflicts with another message',
             p_action_code  => 'message_conflict',
-            p_details_text => TO_CLOB( 'current_message_uuid=' | TRIM(l_current_message) || ', new_message_uuid=' || TRIM(p_message_uuid) )
+            p_details_text => TO_CLOB( 'current_message_uuid=' || TRIM(l_current_message) || ', new_message_uuid=' || TRIM(p_message_uuid) )
          );
 
          RETURN
