@@ -37,3 +37,29 @@ END;
 
 COMMENT ON COLUMN MI_0600.READY_AT IS 'Время публикации входящего ZIP для бизнес-модуля';
 COMMENT ON COLUMN MI_0600.TAKEN_AT IS 'Время передачи входящего ZIP бизнес-модулю';
+
+-- Only 602/604/612 with a delivery UUID are indexed. The leading column
+-- also serves the duplicate lookup in MI_0600_Api.
+-- ORA-01452 on an existing schema requires reconciliation of duplicate
+-- delivery keys before deploying the new package.
+DECLARE
+   l_exists PLS_INTEGER;
+BEGIN
+   SELECT COUNT(*)
+     INTO l_exists
+     FROM USER_INDEXES
+    WHERE INDEX_NAME = 'U_MI_REQ__0600_DELIVERY';
+
+   IF l_exists = 0 THEN
+      EXECUTE IMMEDIATE q'[
+         CREATE UNIQUE INDEX U_MI_REQ__0600_DELIVERY ON MI_REQ (
+            CASE WHEN INF_ID IN (602, 604, 612)
+                 THEN LOWER(COALESCE(TRIM(ORIGINAL_REQ_UUID), TRIM(MESSAGE_UUID))) END,
+            CASE WHEN INF_ID IN (602, 604, 612)
+                    AND COALESCE(TRIM(ORIGINAL_REQ_UUID), TRIM(MESSAGE_UUID)) IS NOT NULL
+                 THEN INF_ID END
+         ) TABLESPACE INDEXES
+      ]';
+   END IF;
+END;
+/

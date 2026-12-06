@@ -3,7 +3,7 @@ IS
 
    /* MI-edo. Пакет бизнес-логики для 404 файлов */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.5} {19.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.6} {06.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -357,6 +357,7 @@ IS
       l_item_uuid          MI_0600.EXTERNAL_UUID%TYPE;
       l_correlation_id     MI_REQ.CORRELATION_ID%TYPE;
       l_status_cd          MI_REQ.STATUS_CD%TYPE;
+      l_delivery_uuid      VARCHAR2(36);
 
       l_request_result     MI_ResultCtx.exec_Result_t;
       l_result             MI_ResultCtx.exec_Result_t;
@@ -367,12 +368,24 @@ IS
 
       l_log                MI_Logger_T := g_log;
 
+      PROCEDURE rollback_Create_Request(p_cause_info IN VARCHAR2)
+      IS
+      BEGIN
+         IF NOT MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log) THEN
+            MI_ResultCtx.raise_Error(
+               p_code       => 'MI_0600_CREATE_ROLLBACK_FAILED',
+               p_info       => 'Could not roll back create_Request',
+               p_cause_info => p_cause_info
+            );
+         END IF;
+      END rollback_Create_Request;
+
       /* */
       FUNCTION find_Responder_Duplicate
          RETURN BOOLEAN
       IS
       BEGIN
-         IF p_original_req_uuid IS NULL AND p_message_uuid IS NULL THEN
+         IF l_delivery_uuid IS NULL THEN
             RETURN FALSE;
          END IF;
 
@@ -385,20 +398,11 @@ IS
                    l_request_uuid,
                    l_correlation_id,
                    l_status_cd
-              FROM (
-                 SELECT REQ_ID,
-                        EXTERNAL_UUID,
-                        CORRELATION_ID,
-                        STATUS_CD
-                   FROM MI_REQ
-                  WHERE INF_ID = p_inf_id
-                    AND (
-                         ORIGINAL_REQ_UUID = TRIM(p_original_req_uuid)
-                         OR (p_original_req_uuid IS NULL AND MESSAGE_UUID = TRIM(p_message_uuid))
-                    )
-                  ORDER BY REQ_ID
-              )
-             WHERE ROWNUM = 1;
+              FROM MI_REQ
+             WHERE INF_ID = p_inf_id
+               AND CASE WHEN INF_ID IN (602, 604, 612)
+                        THEN LOWER(COALESCE(TRIM(ORIGINAL_REQ_UUID), TRIM(MESSAGE_UUID)))
+                   END = l_delivery_uuid;
 
          EXCEPTION
             WHEN NO_DATA_FOUND THEN
@@ -501,6 +505,8 @@ IS
             );
       END IF;
 
+      l_delivery_uuid := LOWER(COALESCE(TRIM(p_original_req_uuid), TRIM(p_message_uuid)));
+
       IF p_icreate_type IS NULL OR p_icreate_type NOT IN (0, 1) THEN
          RETURN
             failure_Result(
@@ -544,6 +550,9 @@ IS
 
 
       DCL.SavePoint( l_savepoint_name );
+      IF l_savepoint_name IS NULL THEN
+         RETURN failure_Result('MI_0600_CREATE_SAVEPOINT_FAILED', 'Could not create create_Request savepoint');
+      END IF;
 
       IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
          l_log.exit_f(
@@ -568,11 +577,8 @@ IS
          );
 
       IF MI_ResultCtx.is_Failed(l_request_result) THEN
-      
-         MI_Transaction.rollback_And_Warn(
-            p_name => l_savepoint_name,
-            p_log  => l_log
-         );
+
+         rollback_Create_Request(l_request_result.cause_info);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -596,6 +602,12 @@ IS
       l_correlation_id := l_request_result.parameters('correlation_id');
       l_item_uuid      := MI_Utils.uuid_V7;
 
+      l_log.context(
+         p_inf_id         => p_inf_id,
+         p_req_id         => l_req_id,
+         p_correlation_id => l_correlation_id
+      );
+
       INSERT INTO MI_0600 (
          EXTERNAL_UUID,
          REQ_ID,
@@ -617,16 +629,16 @@ IS
       RETURNING ITM_ID
            INTO l_itm_id;
 
-      insert_File_Names(
-         p_itm_id     => l_itm_id,
-         p_file_names => p_file_names
-      );
-
       l_log.context(
          p_inf_id         => p_inf_id,
          p_req_id         => l_req_id,
          p_itm_id         => l_itm_id,
          p_correlation_id => l_correlation_id
+      );
+
+      insert_File_Names(
+         p_itm_id     => l_itm_id,
+         p_file_names => p_file_names
       );
 
       l_log.info(
@@ -654,10 +666,7 @@ IS
 
    EXCEPTION
       WHEN e_Duplicate_Archive THEN
-         MI_Transaction.rollback_And_Warn(
-            p_name => l_savepoint_name,
-            p_log  => l_log
-         );
+         rollback_Create_Request(SQLERRM);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -675,10 +684,7 @@ IS
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         MI_Transaction.rollback_And_Warn(
-            p_name => l_savepoint_name,
-            p_log  => l_log
-         );
+         rollback_Create_Request(l_sqlerrm);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -716,10 +722,7 @@ IS
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         MI_Transaction.rollback_And_Warn(
-            p_name => l_savepoint_name,
-            p_log  => l_log
-         );
+         rollback_Create_Request(l_sqlerrm);
 
          l_log.error(
             p_message_text => 'create_Request failed',
