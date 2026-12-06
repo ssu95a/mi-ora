@@ -1,7 +1,12 @@
 CREATE OR REPLACE PACKAGE MI_0600_Api
 IS
 
-   /* MI-edo. Пакет бизнес-логики для 404 файлов */
+   /*
+      Регистрация ZIP-архивов МИ для видов сведений 601/602/603/604/611/612,
+      обработка ответов по архивам и учёт даты отправки.
+      Публикацией входящих 602/604/612 для выдачи управляет MI_0600_Inbox_Api.
+      Транзакцию завершает вызывающая сторона.
+   */
 
    VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.6} {06.12.2026} Sulimoff$';
 
@@ -13,24 +18,28 @@ IS
 
    ERR_DUPLICATE_ARCHIVE CONSTANT PLS_INTEGER := -20022;
 
-   /* Версия*/
+   /* Возвращает версию установленного пакета из константы VERSION. */
    FUNCTION get_Version
       RETURN VARCHAR2;
 
 
    /*
-      Атомарно создаёт MI_REQ, один MI_0600 item и список имён файлов.
+      Регистрирует запрос MI_REQ в статусе NEW, исходный ZIP в MI_0600
+      и переданный список имён в MI_0600_F. Размер и число файлов берёт
+      из параметров. При NULL размер берёт из длины BLOB, а число файлов —
+      из размера переданной коллекции, если она задана.
+      Содержимое ZIP разбирает вызывающая сторона.
 
-      CZIP_NAME идентифицирует финальный архив. Повторный архив отклоняется
-      исключением ORA-20022 / MI_0600_DUPLICATE_ARCHIVE. Существующие request,
-      item, BLOB и список файлов не изменяются.
+      После регистрации возвращает RET_OK, REQ_ID и ITM_ID.
+      Для 602/604/612 сначала ищет повтор доставки по INF_ID
+      и ORIGINAL_REQ_UUID, при его отсутствии — по MESSAGE_UUID.
+      При повторе возвращает RET_EXISTS и сохранённые идентификаторы.
+      Конфликт имени CZIP_NAME после проверки повтора даёт ORA-20022
+      (MI_0600_DUPLICATE_ARCHIVE).
 
-      Для ответчиков 602/604/612 повтор определяется по ORIGINAL_REQ_UUID
-      внутри INF_ID, а при его отсутствии по MESSAGE_UUID. Для такого
-      повтора возвращаются идентификаторы существующего запроса и элемента.
-
-      Package не выполняет COMMIT. 
-      При ошибке откатывает только собственную работу через DCL.SavePoint/RollBack.
+      При ошибке регистрации откатывает свои изменения до точки сохранения.
+      Для входящих архивов MI_0600_Inbox_Api.receive_Archive устанавливает
+      READY_AT после успешной регистрации.
    */
    PROCEDURE create_Request (
       p_inf_id                IN MI_REQ.INF_ID%TYPE,
@@ -54,10 +63,8 @@ IS
 
 
    /*
-      Временный Oracle transport stub для существующего Java scheduler ABI.
-
-      До согласования Multi-Bus API отправка не выполняется. Процедура не
-      изменяет MI_REQ, не захватывает request и не выполняет COMMIT.
+      Заглушка для планировщика Java. При каждом вызове возвращает
+      RET_FAIL и диагностический код MI_0600_SEND_PENDING_UNSUPPORTED.
    */
    PROCEDURE send_Pending (
       p_ret_code  OUT NUMBER,
@@ -66,7 +73,9 @@ IS
 
 
    /*
-      Дата последней постановки архива в очередь по имени файла внутри ZIP.
+      Возвращает дату без времени из самой поздней метки DSEND_STAMP
+      архивов с указанным внутренним именем файла. При поиске убирает
+      крайние пробелы и игнорирует регистр. При отсутствии метки даёт NULL.
    */
    FUNCTION get_Fns_File_Inqueue_Date (
       p_file_name IN MI_0600_F.CZIP_FILE_NAME%TYPE
@@ -75,7 +84,12 @@ IS
 
 
    /*
-      Business wrapper общего item-result contract.
+      Применяет результат обработки архива по UUID запроса, элемента
+      и сообщения. MI_Item_Result_Api проверяет повтор, блокирует нужные
+      записи и сохраняет результат. Для положительного ответа он вызывает
+      map_Item_Result, а для отрицательного берёт код из p_response_code.
+      Коды результата: 0 — применено, 1 — уже применено для того же сообщения,
+      2 — применён результат другого сообщения, -1 — ошибка.
    */
    PROCEDURE apply_Item_Result (
       p_request_uuid      IN MI_REQ.EXTERNAL_UUID%TYPE,
@@ -98,9 +112,10 @@ IS
 
 
    /*
-      Mapper signature is fixed by MI_Item_Result_Api.
-      Mapper owns only interpretation of the business payload; common item
-      outcome fields are written by MI_Item_Result_Api.
+      Разбирает JSON ответа на поля state, message и errorCode.
+      При state >= 0 возвращает state и message. При отрицательном или
+      отсутствующем state возвращает RESPONSE_FAIL, текст ошибки и,
+      если задан, errorCode. Итоговые поля элемента сохраняет MI_Item_Result_Api.
    */
    PROCEDURE map_Item_Result (
       p_itm_id        IN  NUMBER,
@@ -111,7 +126,10 @@ IS
    );
 
 
-   /* Called from the MI_REQ SENT transition trigger. */
+   /*
+      Триггер T_AU_MI_REQ__0600_SENT вызывает процедуру при переходе запроса
+      в SENT (2 → 3). Процедура ставит DSEND_STAMP, если метка ещё пуста.
+   */
    PROCEDURE on_Request_Sent (
       p_req_id IN MI_REQ.REQ_ID%TYPE
    );
@@ -121,20 +139,18 @@ END MI_0600_Api;
 CREATE OR REPLACE PACKAGE BODY MI_0600_Api
 IS
 
-   /* logger Id */
+   /* Имя журнала пакета. */
    cLogger CONSTANT VARCHAR2(64) := 'mi.0600';
 
 
-   /* */
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
    
-   /* */
+   /* Исключение конфликта имени архива для проброса в вызывающий код. */
    e_Duplicate_Archive EXCEPTION;
    PRAGMA EXCEPTION_INIT(e_Duplicate_Archive, -20022);
 
 
-   /* */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -143,7 +159,7 @@ IS
    END get_Version;
 
 
-   /* Список поддерживаемых ВС */
+   /* Проверяет, поддерживает ли пакет указанный вид сведений. */
    FUNCTION is_Supported_Inf (
       p_inf_id IN MI_REQ.INF_ID%TYPE
    )
@@ -154,7 +170,7 @@ IS
    END is_Supported_Inf;
 
 
-   /* Признак является ли ВС ответчиком */
+   /* Выделяет входящие виды 602/604/612 для поиска повтора доставки. */
    FUNCTION is_Responder_Inf (
       p_inf_id IN MI_REQ.INF_ID%TYPE
    )
@@ -165,7 +181,11 @@ IS
    END is_Responder_Inf;
 
 
-   /* Готовит объект с успешным результатом работы */
+   /*
+      Формирует успешный результат MI_ResultCtx для регистрации или повтора.
+      Добавляет числовой код, идентификаторы, UUID и признаки, которые передал
+      вызывающий метод.
+   */
    FUNCTION success_Result (
       p_code             IN VARCHAR2,
       p_info             IN VARCHAR2,
@@ -216,7 +236,7 @@ IS
    END success_Result;
 
 
-    /* Готовит объект с результатом работы при ошибке*/
+   /* Формирует ошибку MI_ResultCtx с кодом RET_FAIL и известными идентификаторами. */
    FUNCTION failure_Result (
       p_code      IN VARCHAR2,
       p_info      IN VARCHAR2,
@@ -250,7 +270,10 @@ IS
    END failure_Result;
 
 
-   /* Сохраняет имена файлов нового запроса */
+   /*
+      Пишет переданные имена в MI_0600_F. Убирает крайние пробелы, пропускает
+      пустые значения и повторные имена внутри одного элемента архива.
+   */
    PROCEDURE insert_File_Names (
       p_itm_id      IN MI_0600.ITM_ID%TYPE,
       p_file_names  IN SYS.ODCIVARCHAR2LIST
@@ -292,13 +315,13 @@ IS
       END LOOP;
 
    EXCEPTION
-      /* Пропущенная коллекция SQL атомарно равна NULL */
+      /* Неинициализированная коллекция означает, что список имён не передан. */
       WHEN COLLECTION_IS_NULL THEN
            NULL;
    END insert_File_Names;
 
 
-   /* Проверяет нарушение уникальности финального архива */
+   /* Проверяет, занято ли имя CZIP_NAME в MI_0600. */
    FUNCTION archive_Exists (
       p_czip_name IN MI_0600.CZIP_NAME%TYPE
    )
@@ -320,7 +343,7 @@ IS
    END archive_Exists;
 
 
-   /* Бросает сильную ошибку без изменения существующего архива */
+   /* Поднимает ORA-20022 и включает конфликтующее имя архива в сообщение. */
    PROCEDURE raise_Duplicate_Archive (
       p_czip_name IN MI_0600.CZIP_NAME%TYPE
    )
@@ -330,7 +353,14 @@ IS
    END raise_Duplicate_Archive;
 
 
-   /* Логика создания запроса из списка файлов */
+   /*
+      Проверяет параметры, вычисляет недостающие метаданные и ставит точку
+      сохранения. Затем проверяет повтор доставки и уникальность имени,
+      создаёт MI_REQ, сохраняет BLOB в MI_0600 и пишет имена в MI_0600_F.
+      При конфликте откатывает свои изменения и для 602/604/612 повторно
+      ищет зарегистрированную доставку. Если повтор не найден, возвращает
+      код ошибки либо поднимает ORA-20022 при конфликте имени.
+   */
    FUNCTION create_Request_Impl (
       p_inf_id                IN MI_REQ.INF_ID%TYPE,
       
@@ -368,6 +398,7 @@ IS
 
       l_log                MI_Logger_T := g_log;
 
+      /* Откатывает изменения вызова и поднимает ошибку при сбое отката. */
       PROCEDURE rollback_Create_Request(p_cause_info IN VARCHAR2)
       IS
       BEGIN
@@ -380,7 +411,11 @@ IS
          END IF;
       END rollback_Create_Request;
 
-      /* */
+      /*
+         Ищет уже зарегистрированный запрос по INF_ID и нормализованному
+         UUID доставки. Читает связанный элемент MI_0600 и заполняет l_result
+         с RET_EXISTS. Если нашёлся только MI_REQ, идентификатор элемента пуст.
+      */
       FUNCTION find_Responder_Duplicate
          RETURN BOOLEAN
       IS
@@ -690,7 +725,7 @@ IS
             RETURN l_result;
          END IF;
 
-         /* UK_MI_0600__CZIP_NAME closes a concurrent capture race. */
+         /* Ограничение UK_MI_0600__CZIP_NAME защищает при параллельной регистрации. */
          IF archive_Exists(l_czip_name) THEN
             l_log.error(
                p_message_text => 'Concurrent duplicate archive rejected',
@@ -743,7 +778,10 @@ IS
    END create_Request_Impl;
 
 
-   /* wrap для вызов через jdbc */
+   /*
+      Обёртка JDBC. Вызывает create_Request_Impl и раскладывает результат
+      MI_ResultCtx по OUT-параметрам. Пробрасывает ORA-20022 вызывающему коду.
+   */
    PROCEDURE create_Request (
       p_inf_id                IN MI_REQ.INF_ID%TYPE,
       p_czip_name             IN MI_0600.CZIP_NAME%TYPE,
@@ -827,12 +865,6 @@ IS
    END create_Request;
 
 
-   /*
-      Временный Oracle transport stub.
-
-      Java вызывает процедуру в отдельном TaskContext. Явный RET_FAIL нужен,
-      чтобы scheduler записал правдивый WARN до появления Multi-Bus API.
-   */
    PROCEDURE send_Pending (
       p_ret_code  OUT NUMBER,
       p_ret_info  OUT VARCHAR2
@@ -846,7 +878,6 @@ IS
    END send_Pending;
 
 
-   /* Для ядра, получить дату обработки файла */
    FUNCTION get_Fns_File_Inqueue_Date (
       p_file_name IN MI_0600_F.CZIP_FILE_NAME%TYPE
    )
@@ -869,7 +900,11 @@ IS
    END get_Fns_File_Inqueue_Date;
 
 
-   /* */
+   /*
+      Передаёт результат в общий обработчик MI_Item_Result_Api,
+      указывая таблицу MI_0600 и процедуру разбора MI_0600_API.MAP_ITEM_RESULT.
+      Возвращает полученный структурированный результат.
+   */
    FUNCTION apply_Item_Result_Impl (
       p_request_uuid      IN MI_REQ.EXTERNAL_UUID%TYPE,
       p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
@@ -920,7 +955,10 @@ IS
    END apply_Item_Result_Impl;
 
 
-   /* */
+   /*
+      Обёртка JDBC. Вызывает apply_Item_Result_Impl и преобразует
+      структурированный результат в p_ret_code и p_ret_info.
+   */
    PROCEDURE apply_Item_Result (
       p_request_uuid      IN MI_REQ.EXTERNAL_UUID%TYPE,
       p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
@@ -985,7 +1023,6 @@ IS
    END apply_Item_Result;
 
 
-   /* */
    PROCEDURE map_Item_Result (
       p_itm_id        IN  NUMBER,
       p_payload_text  IN  CLOB,
@@ -1054,7 +1091,6 @@ IS
    END map_Item_Result;
 
 
-   /* При отправке запроса */
    PROCEDURE on_Request_Sent (
       p_req_id IN MI_REQ.REQ_ID%TYPE
    )
