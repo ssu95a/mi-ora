@@ -339,6 +339,7 @@ IS
       p_bus_error_code      IN  VARCHAR2,
       p_empty_response_code IN  VARCHAR2,
       p_parse_error_code    IN  VARCHAR2,
+      p_log                 IN  MI_Logger_T,
       p_result              OUT MI_ResultCtx.exec_Result_t
    )
    IS
@@ -347,6 +348,36 @@ IS
       l_correlation   VARCHAR2(2000);
       l_bus_result    NUMBER;
       l_response_size PLS_INTEGER := 0;
+
+      PROCEDURE log_Failure
+      IS
+         l_location VARCHAR2(2000);
+         l_layer    VARCHAR2(2000);
+      BEGIN
+         IF p_result.parameters.EXISTS('error_location') THEN
+            l_location := p_result.parameters('error_location');
+         END IF;
+         IF p_result.parameters.EXISTS('error_layer') THEN
+            l_layer := p_result.parameters('error_layer');
+         ELSIF l_location = 'CBS_BUS.QUERY_BUS_CLOB' THEN
+            l_layer := 'CBS_BUS';
+         ELSIF l_location IS NOT NULL THEN
+            l_layer := 'ORACLE';
+         END IF;
+
+         p_log.error(
+            p_message_text => p_result.result_code || ': ' || p_result.result_info,
+            p_action_code  => 'transport',
+            p_details_text => TO_CLOB('source_layer=' || l_layer || '; source_location=' || l_location
+                              || '; action=' || p_expected_action
+                              || '; bus_correlation_id=' || l_correlation
+                              || '; bus_result_code=' || TO_CHAR(l_bus_result)
+                              || '; cause_code=' || p_result.cause_code
+                              || '; cause_info=' || p_result.cause_info)
+                              || CHR(10) || p_result.result_details
+                              || CHR(10) || p_result.cause_details
+         );
+      END log_Failure;
    BEGIN
       IF p_request_xml IS NULL THEN
          p_result :=
@@ -354,6 +385,8 @@ IS
                p_code => 'MI_MBUS.TRANSPORT#EMPTY_REQUEST',
                p_info => 'XXLRequest was not prepared'
             );
+         MI_ResultCtx.put_Parameter(p_result, 'error_location', 'MI_mbus.call_Transport');
+         log_Failure;
          RETURN;
       END IF;
 
@@ -380,12 +413,16 @@ IS
                   p_info    =>
                      'Oracle Multi-Bus call failed; delivery outcome is unknown'
                );
+            IF NOT p_result.parameters.EXISTS('error_location') THEN
+               MI_ResultCtx.put_Parameter(p_result, 'error_location', 'CBS_BUS.QUERY_BUS_CLOB');
+            END IF;
             MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
             MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
             MI_ResultCtx.put_Parameter(p_result, 'request_queue', p_request_queue);
             MI_ResultCtx.put_Parameter(p_result, 'response_queue', p_response_queue);
             MI_ResultCtx.put_Parameter(p_result, 'gate_alias', p_gate_alias);
             MI_ResultCtx.put_Number(p_result, 'timeout_sec', p_timeout_sec);
+            log_Failure;
             RETURN;
       END;
 
@@ -393,7 +430,7 @@ IS
          l_response_size := DBMS_LOB.getlength(l_response_xml);
       END IF;
 
-      g_log.debug(
+      p_log.debug(
          p_message_text => 'Oracle Multi-Bus call completed',
          p_action_code  => 'transport',
          p_details_text =>
@@ -411,6 +448,7 @@ IS
                p_cause_code => 'MBUS_ERROR',
                p_cause_info => SUBSTR(l_error_message, 1, 2000)
             );
+         MI_ResultCtx.put_Parameter(p_result, 'error_location', 'CBS_BUS.QUERY_BUS_CLOB');
          MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
          MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
       ELSIF l_response_size = 0
@@ -424,6 +462,7 @@ IS
                p_code => p_empty_response_code,
                p_info => 'XXLResponse is empty'
             );
+         MI_ResultCtx.put_Parameter(p_result, 'error_location', 'MI_mbus.call_Transport');
          MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
          MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
       ELSE
@@ -455,6 +494,9 @@ IS
       MI_ResultCtx.put_Parameter(p_result, 'response_queue', p_response_queue);
       MI_ResultCtx.put_Parameter(p_result, 'gate_alias', p_gate_alias);
       MI_ResultCtx.put_Number(p_result, 'timeout_sec', p_timeout_sec);
+      IF MI_ResultCtx.is_Failed(p_result) THEN
+         log_Failure;
+      END IF;
    END call_Transport;
 
 
@@ -666,6 +708,7 @@ IS
          p_bus_error_code      => cErr_Request_Bus_Return,
          p_empty_response_code => cErr_Request_Empty_Response,
          p_parse_error_code    => cErr_Request_Response_Parse,
+         p_log                 => l_log,
          p_result              => p_result
       );
 
@@ -902,6 +945,7 @@ IS
          p_bus_error_code      => cErr_Response_Bus_Return,
          p_empty_response_code => cErr_Response_Empty_Response,
          p_parse_error_code    => cErr_Response_Response_Parse,
+         p_log                 => l_log,
          p_result              => p_result
       );
 
@@ -1216,6 +1260,7 @@ IS
          p_bus_error_code      => cErr_Command_Bus_Return,
          p_empty_response_code => cErr_Command_Empty_Response,
          p_parse_error_code    => cErr_Command_Response_Parse,
+         p_log                 => l_log,
          p_result              => p_result
       );
 

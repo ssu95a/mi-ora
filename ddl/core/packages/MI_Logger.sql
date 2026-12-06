@@ -799,12 +799,15 @@ END output_Level_Code;
       l_wsp_id         NUMBER;
       l_inf_id         NUMBER;
       l_correlation_id VARCHAR2(36);
+      l_details_text   CLOB;
+      l_subprogram     UTL_CALL_STACK.UNIT_QUALIFIED_NAME;
+      l_location       VARCHAR2(4000);
+      l_backtrace      VARCHAR2(4000);
    BEGIN
 
       IF NOT is_Enabled(p_level) THEN
          RETURN;
       END IF;
-
 
       /*
          Важно: всё разрешение контекста выполняется ДО AT.
@@ -820,6 +823,43 @@ END output_Level_Code;
          p_correlation_od => l_correlation_id
       );
 
+      l_details_text := p_details_text;
+      IF p_level >= LEVEL_WARN THEN
+         BEGIN
+            FOR l_depth IN 2 .. UTL_CALL_STACK.dynamic_depth LOOP
+               l_subprogram := UTL_CALL_STACK.subprogram(l_depth);
+               IF UPPER(l_subprogram(1)) NOT IN ('MI_LOGGER', 'MI_LOGGER_T') THEN
+                  l_location := UTL_CALL_STACK.owner(l_depth) || '.'
+                     || UTL_CALL_STACK.concatenate_subprogram(l_subprogram)
+                     || ':' || TO_CHAR(UTL_CALL_STACK.unit_line(l_depth));
+                  EXIT;
+               END IF;
+            END LOOP;
+
+            l_details_text := TO_CLOB('layer=ORACLE; location=' || NVL(l_location, p_logger_name)
+                               || '; operation=' || p_action_code
+                               || CASE
+                                     WHEN p_rsp_id IS NOT NULL THEN '; entity_type=MI_RESPONSE; entity_id=' || TO_CHAR(p_rsp_id)
+                                     WHEN p_itm_id IS NOT NULL THEN '; entity_type=MI_ITEM; entity_id=' || TO_CHAR(p_itm_id)
+                                     WHEN p_req_id IS NOT NULL THEN '; entity_type=MI_REQUEST; entity_id=' || TO_CHAR(p_req_id)
+                                     WHEN l_inf_id IS NOT NULL THEN '; entity_type=MI_INF; entity_id=' || TO_CHAR(l_inf_id)
+                                  END);
+            IF p_details_text IS NOT NULL THEN
+               l_details_text := l_details_text || CHR(10) || p_details_text;
+            END IF;
+
+            l_backtrace := DBMS_UTILITY.format_error_backtrace;
+            IF l_backtrace IS NOT NULL THEN
+               l_details_text := l_details_text || CHR(10) || 'ERROR STACK:' || CHR(10)
+                                || DBMS_UTILITY.format_error_stack || CHR(10) || 'BACKTRACE:' || CHR(10)
+                                || l_backtrace;
+            END IF;
+         EXCEPTION
+            WHEN OTHERS THEN
+               l_details_text := p_details_text;
+         END;
+      END IF;
+
 
       /*
          DBMS_OUTPUT является диагностическим зеркалом той же записи.
@@ -834,7 +874,7 @@ END output_Level_Code;
          p_logger_name    => p_logger_name,
          p_action_code    => p_action_code,
          p_message_text   => p_message_text,
-         p_details_text   => p_details_text,
+         p_details_text   => l_details_text,
 
          p_wsp_id         => l_wsp_id,
          p_inf_id         => l_inf_id,
@@ -868,7 +908,7 @@ END output_Level_Code;
          p_logger_name    => p_logger_name,
          p_action_code    => p_action_code,
          p_message_text   => p_message_text,
-         p_details_text   => p_details_text,
+         p_details_text   => l_details_text,
 
          p_wsp_id         => l_wsp_id,
          p_inf_id         => l_inf_id,

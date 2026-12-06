@@ -480,6 +480,24 @@ IS
    END result_Number;
 
 
+   FUNCTION diagnostic_Suffix(p_result IN exec_Result_t)
+      RETURN VARCHAR2
+   IS
+      l_suffix VARCHAR2(32767);
+   BEGIN
+      IF p_result.parameters.EXISTS('error_location') THEN
+         l_suffix := '; location=' || p_result.parameters('error_location');
+      END IF;
+
+      IF p_result.cause_code IS NOT NULL OR p_result.cause_info IS NOT NULL THEN
+         l_suffix := l_suffix || '; cause=' || NVL(p_result.cause_code, '<NO_CAUSE_CODE>')
+                     || ': ' || NVL(p_result.cause_info, '<NO_CAUSE_INFO>');
+      END IF;
+
+      RETURN l_suffix;
+   END diagnostic_Suffix;
+
+
    /* */
    PROCEDURE export_Jdbc_Result (
       p_result        IN  exec_Result_t,
@@ -505,16 +523,7 @@ IS
                NVL(p_result.result_code, '<NO_RESULT_CODE>')
             || ': '
             || NVL(p_result.result_info, '<NO_RESULT_INFO>')
-            || CASE
-                  WHEN p_result.cause_code IS NOT NULL
-                     OR p_result.cause_info IS NOT NULL
-                  THEN
-                        '; cause='
-                     || NVL(p_result.cause_code, '<NO_CAUSE_CODE>')
-                     || ': '
-                     || NVL(p_result.cause_info, '<NO_CAUSE_INFO>')
-                  ELSE NULL
-               END,
+            || diagnostic_Suffix(p_result),
             1,
             4000
          );
@@ -895,7 +904,8 @@ IS
 
       RAISE_APPLICATION_ERROR (
          cResult_Failed_Code,
-         SUBSTR(l_message, 1, 2000)
+         SUBSTRB(l_message || diagnostic_Suffix(l_result), 1, 2000),
+         TRUE
       );
 
    END raise_Error;
@@ -963,6 +973,13 @@ IS
 
 
       l_result.parameters('sqlcode') := TO_CHAR(p_sqlcode);
+      IF UTL_CALL_STACK.backtrace_depth > 0 THEN
+         put_Parameter(
+            p_result => l_result,
+            p_name   => 'error_location',
+            p_value  => UTL_CALL_STACK.backtrace_unit(1) || ':' || TO_CHAR(UTL_CALL_STACK.backtrace_line(1))
+         );
+      END IF;
 
       RETURN l_result;
    END from_Exception;

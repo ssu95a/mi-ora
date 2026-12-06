@@ -273,9 +273,13 @@ IS
          p_error_code      IN MI_0600.ERROR_CODE%TYPE,
          p_info            IN VARCHAR2,
          p_log_message     IN VARCHAR2,
-         p_action_code     IN VARCHAR2
+         p_action_code     IN VARCHAR2,
+         p_location        IN VARCHAR2
       )
       IS
+         l_existing_base_id  RSD_BASES.ID%TYPE;
+         l_result_error_code MI_0600.ERROR_CODE%TYPE := p_error_code;
+         l_result_info       VARCHAR2(32767) := 'location=' || p_location || '; ' || p_info;
       BEGIN
          
          IF NOT MI_Transaction.rollback_Savepoint( p_name => l_business_savepoint, p_log => l_log )
@@ -287,11 +291,27 @@ IS
             
          END IF;
 
+         IF p_ret_code_value = RET_CREATE_BASE_FAILED AND l_base_id = 0 THEN
+            -- Проверяем запись, которая осталась после отката работы CreateBase.
+            SELECT MIN(b.ID)
+              INTO l_existing_base_id
+              FROM RSD_BASES b
+             WHERE b.FILE_NAME = l_file_name;
+
+            IF l_existing_base_id IS NOT NULL THEN
+               l_result_error_code := 'RSD_FILE_NAME_DUPLICATE';
+               l_result_info := l_result_error_code
+                  || ': file_name=' || l_file_name
+                  || ', existing_base_id=' || TO_CHAR(l_existing_base_id)
+                  || '; ' || l_result_info;
+            END IF;
+         END IF;
+
          set_Item_Result (
             p_itm_id     => l_itm_id,
             p_ires_code  => MI_Item_Result_Api.RESPONSE_FAIL,
-            p_error_code => p_error_code,
-            p_info       => TO_CLOB(p_info)
+            p_error_code => l_result_error_code,
+            p_info       => TO_CLOB(l_result_info)
          );
 
          /* RSD_BASES откачен и его identifier больше не существует. */
@@ -300,7 +320,7 @@ IS
          p_parse_result := NULL;
 
          p_ret_code     := p_ret_code_value;
-         p_ret_info     := SUBSTR(p_info, 1, 4000);
+         p_ret_info     := SUBSTR(l_result_info, 1, 4000);
 
          l_log.warn (
             p_message_text => p_log_message,
@@ -310,7 +330,7 @@ IS
 
          l_log.exit_f(
             p_function_name => 'process_Document_Received',
-            p_message_text  => p_error_code
+            p_message_text  => l_result_error_code
          );
          
       END return_Business_Failure;
@@ -573,14 +593,17 @@ IS
          );
 
       -- CreateBase business failure.
-      IF l_base_Id IS NULL THEN
+      IF l_base_id IS NULL OR l_base_id <= 0 THEN
          
          return_Business_Failure (
             p_ret_code_value => RET_CREATE_BASE_FAILED,
             p_error_code     => 'CREATE_BASE_FAILED',
-            p_info           => NVL( 'RD_PKG.CreateBase return: ' || l_err, 'RD_PKG.CreateBase failed'),
-            p_log_message    => 'RD_PKG.CreateBase rejected DOCUMENT_RECEIVED', 
-            p_action_code    => 'create_base_failed'
+            p_info           => 'RD_PKG.CreateBase failed: base_id='
+                             || NVL(TO_CHAR(l_base_id), '<NULL>')
+                             || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
+            p_log_message    => 'RD_PKG.CreateBase rejected DOCUMENT_RECEIVED',
+            p_action_code    => 'create_base_failed',
+            p_location       => 'RD_PKG.CreateBase'
          );
 
          RETURN;
@@ -597,7 +620,8 @@ IS
             p_error_code     => 'DOC_TYPE_MISMATCH',
             p_info           => 'DOCUMENT_RECEIVED docType=' || l_doc_type || ', detected fileType=' || NVL(l_file_type, '<NULL>'),
             p_log_message    => 'DOCUMENT_RECEIVED docType mismatch',
-            p_action_code    => 'doc_type_mismatch'
+            p_action_code    => 'doc_type_mismatch',
+            p_location       => 'MI_0607_Api.process_Document_Received.validate_doc_type'
          );
 
          RETURN;
@@ -640,11 +664,11 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
          return_Business_Failure (
             p_ret_code_value => RET_PARSING_FAILED,
             p_error_code     => 'PARSING_FAILED',
-            p_info           => 'Ошибка при разборе переданного JSON в исполнитльном модуле ЦАБС XXI век.' 
-                                || chr(10) ||
-                                 NVL('RD_PKG.Parsing return: ' || l_err, 'RD_PKG.Parsing failed error msg is empty'),
+            p_info           => 'RD_PKG.Parsing failed: base_id=' || TO_CHAR(l_base_id)
+                             || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
             p_log_message    => 'RD_PKG.Parsing rejected DOCUMENT_RECEIVED',
-            p_action_code    => 'parsing_failed'
+            p_action_code    => 'parsing_failed',
+            p_location       => 'RD_PKG.Parsing'
          );
 
          RETURN;

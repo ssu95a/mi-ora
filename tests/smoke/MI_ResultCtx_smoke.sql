@@ -176,6 +176,7 @@ BEGIN
 
       l_result.parameters('req_id') := '777';
       l_result.parameters('kind')   := 'smoke';
+      l_result.parameters('error_location') := 'SMOKE.CALLER:42';
 
       MI_ResultCtx.raise_Error(l_result);
 
@@ -193,6 +194,9 @@ BEGIN
             l_sqlcode = MI_ResultCtx.cResult_Failed_Code,
             'structured exception SQLCODE'
          );
+
+         assert_True(INSTR(l_sqlerrm, 'location=SMOKE.CALLER:42') > 0, 'SQLERRM location');
+         assert_True(INSTR(l_sqlerrm, 'cause=SOURCE_ERROR: Source error') > 0, 'SQLERRM original cause');
 
          assert_True(
             MI_ResultCtx.has_Current_Result,
@@ -301,6 +305,8 @@ BEGIN
             l_result.parameters.EXISTS('sqlcode'),
             'ZERO_DIVIDE parameters(sqlcode) exists'
          );
+
+         assert_True(l_result.parameters.EXISTS('error_location'), 'ZERO_DIVIDE source location');
 
          assert_Equals(
             l_result.parameters('sqlcode'),
