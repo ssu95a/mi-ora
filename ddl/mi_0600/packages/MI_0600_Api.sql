@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.6} {06.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.7} {06.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -59,16 +59,6 @@ IS
       p_message_uuid          IN MI_REQ.MESSAGE_UUID%TYPE,
       p_ctaxreq_id            IN MI_REQ.CTAXREQ_ID%TYPE,
       p_icreate_type          IN MI_0600.ICREATE_TYPE%TYPE
-   );
-
-
-   /*
-      Заглушка для планировщика Java. При каждом вызове возвращает
-      RET_FAIL и диагностический код MI_0600_SEND_PENDING_UNSUPPORTED.
-   */
-   PROCEDURE send_Pending (
-      p_ret_code  OUT NUMBER,
-      p_ret_info  OUT VARCHAR2
    );
 
 
@@ -863,19 +853,6 @@ IS
             p_details_text => TO_CLOB(SQLERRM)
          );
    END create_Request;
-
-
-   PROCEDURE send_Pending (
-      p_ret_code  OUT NUMBER,
-      p_ret_info  OUT VARCHAR2
-   )
-   IS
-   BEGIN
-      p_ret_code := RET_FAIL;
-      p_ret_info :=
-         'MI_0600_SEND_PENDING_UNSUPPORTED: '
-         || 'Oracle Multi-Bus transport is not configured';
-   END send_Pending;
 
 
    FUNCTION get_Fns_File_Inqueue_Date (
