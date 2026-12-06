@@ -273,7 +273,7 @@ AS
    );
 
 
-   PROCEDURE version (
+   PROCEDURE put_Version (
       p_logger_name   IN VARCHAR2,
       p_object_name   IN VARCHAR2,
       p_version_text  IN VARCHAR2,
@@ -1303,7 +1303,7 @@ END output_Level_Code;
 
 
    ----------------------------------------------------------------------------
-   PROCEDURE version (
+   PROCEDURE put_Version (
       p_logger_name   IN VARCHAR2,
       p_object_name   IN VARCHAR2,
       p_version_text  IN VARCHAR2,
@@ -1325,7 +1325,7 @@ END output_Level_Code;
 
          p_action_code  => 'version'
       );
-   END version;
+   END put_Version;
 
 END MI_Logger;
 /

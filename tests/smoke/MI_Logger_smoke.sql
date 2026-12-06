@@ -284,7 +284,7 @@ BEGIN
       p_message_text => msg('stack')
    );
 
-   MI_Logger.version(
+   MI_Logger.put_Version(
       p_logger_name  => c_logger,
       p_object_name  => 'MI_LOGGER_SMOKE',
       p_version_text => msg('version')
