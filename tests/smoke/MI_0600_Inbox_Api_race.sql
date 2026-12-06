@@ -2,12 +2,14 @@
 -- Run @tests/smoke/MI_0600_Inbox_Api_race.sql <fresh-uuid> A C in session A.
 -- At the pause run the same command with B C in session B (same UUID).
 -- B must wait for A. Press Enter in A so A commits. B must report RET_EXISTS.
+-- Press Enter when B reaches its own pause to complete the test.
 -- Repeat with a different UUID and roles A R / B R to exercise MESSAGE_UUID
 -- fallback and verify that B registers after A rolls back.
 -- Session B cleans up the committed test rows in case C on success.
 
 SET SERVEROUTPUT ON SIZE UNLIMITED
 SET VERIFY OFF
+SET AUTOCOMMIT OFF
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
 VARIABLE req_id NUMBER
@@ -78,11 +80,9 @@ BEGIN
 END;
 /
 
--- Only A pauses. SQL*Plus runs the selected command using substitution.
-COLUMN wait_cmd NEW_VALUE wait_cmd NOPRINT
-SELECT CASE UPPER('&2') WHEN 'A' THEN 'PAUSE Start session B and wait until it blocks, then press Enter.'
-       ELSE 'PROMPT Session B finished' END AS wait_cmd FROM DUAL;
-&wait_cmd
+PROMPT Session &2
+PROMPT In A, start B and wait until it blocks before continuing.
+PAUSE Press Enter to finish this session.
 
 BEGIN
    IF UPPER('&2') = 'A' AND UPPER('&3') = 'C' THEN
