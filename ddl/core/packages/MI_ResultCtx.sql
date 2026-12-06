@@ -485,8 +485,16 @@ IS
    IS
       l_suffix VARCHAR2(32767);
    BEGIN
+      IF is_Failed(p_result) THEN
+         IF p_result.parameters.EXISTS('error_layer') AND p_result.parameters('error_layer') = 'XXI' THEN
+            l_suffix := '; layer=XXI';
+         ELSE
+            l_suffix := '; layer=XXL';
+         END IF;
+      END IF;
+
       IF p_result.parameters.EXISTS('error_location') THEN
-         l_suffix := '; location=' || p_result.parameters('error_location');
+         l_suffix := l_suffix || '; location=' || p_result.parameters('error_location');
       END IF;
 
       IF p_result.cause_code IS NOT NULL OR p_result.cause_info IS NOT NULL THEN
@@ -951,6 +959,7 @@ IS
       RETURN exec_Result_t
    IS
       l_result exec_Result_t;
+      l_unit   VARCHAR2(4000);
    BEGIN
    
       /* Наш transport exception: возвращаем исходный structured result. */
@@ -972,12 +981,17 @@ IS
          );
 
 
-      l_result.parameters('sqlcode') := TO_CHAR(p_sqlcode);
+      l_result.parameters('sqlcode')     := TO_CHAR(p_sqlcode);
+      l_result.parameters('error_layer') := 'XXL';
       IF UTL_CALL_STACK.backtrace_depth > 0 THEN
+         l_unit := UTL_CALL_STACK.backtrace_unit(1);
+         IF REGEXP_LIKE(l_unit, '^(XXI\.)?RD_PKG([.:]|$)', 'i') THEN
+            l_result.parameters('error_layer') := 'XXI';
+         END IF;
          put_Parameter(
             p_result => l_result,
             p_name   => 'error_location',
-            p_value  => UTL_CALL_STACK.backtrace_unit(1) || ':' || TO_CHAR(UTL_CALL_STACK.backtrace_line(1))
+            p_value  => l_unit || ':' || TO_CHAR(UTL_CALL_STACK.backtrace_line(1))
          );
       END IF;
 

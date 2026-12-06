@@ -352,23 +352,19 @@ IS
       PROCEDURE log_Failure
       IS
          l_location VARCHAR2(2000);
-         l_layer    VARCHAR2(2000);
+         l_layer    VARCHAR2(3) := 'XXL';
       BEGIN
          IF p_result.parameters.EXISTS('error_location') THEN
             l_location := p_result.parameters('error_location');
          END IF;
-         IF p_result.parameters.EXISTS('error_layer') THEN
-            l_layer := p_result.parameters('error_layer');
-         ELSIF l_location = 'CBS_BUS.QUERY_BUS_CLOB' THEN
-            l_layer := 'CBS_BUS';
-         ELSIF l_location IS NOT NULL THEN
-            l_layer := 'ORACLE';
+         IF p_result.parameters.EXISTS('error_layer') AND p_result.parameters('error_layer') = 'XXI' THEN
+            l_layer := 'XXI';
          END IF;
 
          p_log.error(
             p_message_text => p_result.result_code || ': ' || p_result.result_info,
             p_action_code  => 'transport',
-            p_details_text => TO_CLOB('source_layer=' || l_layer || '; source_location=' || l_location
+            p_details_text => TO_CLOB('layer=' || l_layer || '; location=' || NVL(l_location, 'MI_mbus.call_Transport')
                               || '; action=' || p_expected_action
                               || '; bus_correlation_id=' || l_correlation
                               || '; bus_result_code=' || TO_CHAR(l_bus_result)

@@ -803,6 +803,9 @@ END output_Level_Code;
       l_subprogram     UTL_CALL_STACK.UNIT_QUALIFIED_NAME;
       l_location       VARCHAR2(4000);
       l_backtrace      VARCHAR2(4000);
+      l_reported_layer VARCHAR2(11);
+      l_layer          VARCHAR2(3);
+      l_log_context    VARCHAR2(32767);
    BEGIN
 
       IF NOT is_Enabled(p_level) THEN
@@ -836,16 +839,40 @@ END output_Level_Code;
                END IF;
             END LOOP;
 
-            l_details_text := TO_CLOB('layer=ORACLE; location=' || NVL(l_location, p_logger_name)
+            l_log_context := 'log_location=' || NVL(l_location, p_logger_name)
                                || '; operation=' || p_action_code
                                || CASE
                                      WHEN p_rsp_id IS NOT NULL THEN '; entity_type=MI_RESPONSE; entity_id=' || TO_CHAR(p_rsp_id)
                                      WHEN p_itm_id IS NOT NULL THEN '; entity_type=MI_ITEM; entity_id=' || TO_CHAR(p_itm_id)
                                      WHEN p_req_id IS NOT NULL THEN '; entity_type=MI_REQUEST; entity_id=' || TO_CHAR(p_req_id)
                                      WHEN l_inf_id IS NOT NULL THEN '; entity_type=MI_INF; entity_id=' || TO_CHAR(l_inf_id)
-                                  END);
+                                  END;
+
+            -- Вызывающий код может передать слой первым полем диагностики.
             IF p_details_text IS NOT NULL THEN
-               l_details_text := l_details_text || CHR(10) || p_details_text;
+               l_reported_layer := DBMS_LOB.SUBSTR(p_details_text, 11, 1);
+            END IF;
+
+            IF l_reported_layer IN ('layer=XXI; ', 'layer=XXL; ') THEN
+               l_details_text := p_details_text || CHR(10) || l_log_context;
+            ELSE
+               l_layer := 'XXL';
+               IF REGEXP_LIKE(
+                     CASE WHEN UTL_CALL_STACK.backtrace_depth > 0
+                          THEN UTL_CALL_STACK.backtrace_unit(1)
+                          ELSE l_location
+                     END,
+                     '^(XXI\.)?RD_PKG([.:]|$)',
+                     'i'
+                  )
+               THEN
+                  l_layer := 'XXI';
+               END IF;
+
+               l_details_text := TO_CLOB('layer=' || l_layer || '; ' || l_log_context);
+               IF p_details_text IS NOT NULL THEN
+                  l_details_text := l_details_text || CHR(10) || p_details_text;
+               END IF;
             END IF;
 
             l_backtrace := DBMS_UTILITY.format_error_backtrace;

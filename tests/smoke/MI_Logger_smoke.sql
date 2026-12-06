@@ -21,6 +21,7 @@ DECLARE
    l_count           PLS_INTEGER;
    l_level_code      MI_LOG.LEVEL_CODE%TYPE;
    l_action_code     MI_LOG.ACTION_CODE%TYPE;
+   l_details_text    MI_LOG.DETAILS_TEXT%TYPE;
    l_log_inf_id      MI_LOG.INF_ID%TYPE;
    l_log_wsp_id      MI_LOG.WSP_ID%TYPE;
    l_log_corr         MI_LOG.CORRELATION_ID%TYPE;
@@ -180,6 +181,32 @@ BEGIN
       log_Count(l_message) = 1,
       'warn row must pass when min level = wrn'
    );
+
+   SELECT details_text
+     INTO l_details_text
+     FROM MI_LOG
+    WHERE logger_name  = c_logger
+      AND message_text = l_message;
+
+   assert_Equals(DBMS_LOB.SUBSTR(l_details_text, 10, 1), 'layer=XXL;', 'default error layer');
+
+   l_message := msg('xxi-warn');
+
+   MI_Logger.warn(
+      p_logger_name  => c_logger,
+      p_message_text => l_message,
+      p_details_text => TO_CLOB('layer=XXI; location=RD_PKG.Parsing; invalid number')
+   );
+
+   SELECT details_text
+     INTO l_details_text
+     FROM MI_LOG
+    WHERE logger_name  = c_logger
+      AND message_text = l_message;
+
+   assert_Equals(DBMS_LOB.SUBSTR(l_details_text, 10, 1), 'layer=XXI;', 'reported error layer');
+   assert_True(DBMS_LOB.INSTR(l_details_text, 'location=RD_PKG.Parsing') > 0, 'reported error location');
+   assert_True(DBMS_LOB.INSTR(l_details_text, 'log_location=') > 0, 'logging call site');
 
 
    /*

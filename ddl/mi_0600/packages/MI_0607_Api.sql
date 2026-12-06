@@ -274,12 +274,15 @@ IS
          p_info            IN VARCHAR2,
          p_log_message     IN VARCHAR2,
          p_action_code     IN VARCHAR2,
+         p_error_layer     IN VARCHAR2,
          p_location        IN VARCHAR2
       )
       IS
          l_existing_base_id  RSD_BASES.ID%TYPE;
          l_result_error_code MI_0600.ERROR_CODE%TYPE := p_error_code;
-         l_result_info       VARCHAR2(32767) := 'location=' || p_location || '; ' || p_info;
+         l_diagnostics       VARCHAR2(32767) := 'layer=' || p_error_layer || '; location=' || p_location || '; ';
+         l_result_prefix     VARCHAR2(32767);
+         l_result_info       VARCHAR2(32767);
       BEGIN
          
          IF NOT MI_Transaction.rollback_Savepoint( p_name => l_business_savepoint, p_log => l_log )
@@ -300,12 +303,14 @@ IS
 
             IF l_existing_base_id IS NOT NULL THEN
                l_result_error_code := 'RSD_FILE_NAME_DUPLICATE';
-               l_result_info := l_result_error_code
+               l_result_prefix := l_result_error_code
                   || ': file_name=' || l_file_name
                   || ', existing_base_id=' || TO_CHAR(l_existing_base_id)
-                  || '; ' || l_result_info;
+                  || '; ';
             END IF;
          END IF;
+
+         l_result_info := l_result_prefix || l_diagnostics || p_info;
 
          set_Item_Result (
             p_itm_id     => l_itm_id,
@@ -325,7 +330,7 @@ IS
          l_log.warn (
             p_message_text => p_log_message,
             p_action_code  => p_action_code,
-            p_details_text => TO_CLOB(p_ret_info)
+            p_details_text => TO_CLOB(SUBSTR(l_diagnostics || l_result_prefix || p_info, 1, 4000))
          );
 
          l_log.exit_f(
@@ -603,6 +608,7 @@ IS
                              || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
             p_log_message    => 'RD_PKG.CreateBase rejected DOCUMENT_RECEIVED',
             p_action_code    => 'create_base_failed',
+            p_error_layer    => 'XXI',
             p_location       => 'RD_PKG.CreateBase'
          );
 
@@ -621,6 +627,7 @@ IS
             p_info           => 'DOCUMENT_RECEIVED docType=' || l_doc_type || ', detected fileType=' || NVL(l_file_type, '<NULL>'),
             p_log_message    => 'DOCUMENT_RECEIVED docType mismatch',
             p_action_code    => 'doc_type_mismatch',
+            p_error_layer    => 'XXL',
             p_location       => 'MI_0607_Api.process_Document_Received.validate_doc_type'
          );
 
@@ -668,6 +675,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
                              || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
             p_log_message    => 'RD_PKG.Parsing rejected DOCUMENT_RECEIVED',
             p_action_code    => 'parsing_failed',
+            p_error_layer    => 'XXI',
             p_location       => 'RD_PKG.Parsing'
          );
 
