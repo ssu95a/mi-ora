@@ -19,6 +19,13 @@ DECLARE
    l_sql_name       VARCHAR2(30);
    l_invalid_caught BOOLEAN;
 
+   c_uuid_first  CONSTANT MI_Utils.Uuid_t := '550e8400-e29b-41d4-a716-446655440000';
+   c_uuid_second CONSTANT MI_Utils.Uuid_t := '550e8400-e29b-41d4-a716-446655440001';
+   l_ascending   NUMBER;
+   l_descending  NUMBER;
+   l_empty       NUMBER;
+   l_matches     NUMBER;
+
 
    PROCEDURE fail (
       p_message IN VARCHAR2
@@ -295,6 +302,34 @@ BEGIN
       l_invalid_caught,
       'unsafe identifier was accepted'
    );
+
+   DBMS_OUTPUT.put_line('   OK');
+
+
+   ---------------------------------------------------------------------------
+   DBMS_OUTPUT.put_line('6. UUID comparison in SQL and PL/SQL');
+
+   SELECT COUNT(*)
+     INTO l_matches
+     FROM dual
+    WHERE MI_Utils.compare_Uuid(' ' || UPPER(c_uuid_first) || ' ', c_uuid_first) = 0;
+
+   SELECT MI_Utils.compare_Uuid(c_uuid_first, c_uuid_second),
+          MI_Utils.compare_Uuid(c_uuid_second, c_uuid_first),
+          MI_Utils.compare_Uuid(c_uuid_first, ' ')
+     INTO l_ascending, l_descending, l_empty
+     FROM dual;
+
+   assert_True(l_matches = 1, 'SQL predicate must ignore case and surrounding spaces');
+   assert_True(l_ascending = -1 AND l_descending = 1, 'UUID ordering is incorrect');
+   assert_True(l_empty IS NULL, 'SQL comparison with a blank UUID must return NULL');
+
+   assert_True(MI_Utils.equals_Uuid(UPPER(c_uuid_first), c_uuid_first),
+               'PL/SQL equality must ignore case');
+   assert_True(NOT MI_Utils.equals_Uuid(c_uuid_first, c_uuid_second),
+               'distinct UUIDs were treated as equal');
+   assert_True(MI_Utils.equals_Uuid(NULL, c_uuid_first) IS NULL,
+               'PL/SQL equality with NULL must return NULL');
 
    DBMS_OUTPUT.put_line('   OK');
 

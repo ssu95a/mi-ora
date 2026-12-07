@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_Utils
 IS
 
    /** */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {09.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {07.12.2026} Sulimoff$';
 
 
    -- Набор - map, именованных параметров.
@@ -36,6 +36,24 @@ IS
    -- NULL и строки другого формата возвращают FALSE.
    FUNCTION is_Uuid (
       p_value IN VARCHAR2
+   )
+      RETURN BOOLEAN;
+
+
+   -- Сравнивает UUID без учёта регистра и пробелов по краям.
+   -- Возвращает -1, 0 или 1. Если любой аргумент пуст, возвращает NULL.
+   -- Для проверки формата используйте is_Uuid.
+   FUNCTION compare_Uuid (
+      u1 IN VARCHAR2,
+      u2 IN VARCHAR2
+   )
+      RETURN NUMBER;
+
+
+   -- Проверяет равенство с теми же правилами обработки регистра и NULL.
+   FUNCTION equals_Uuid (
+      u1 IN VARCHAR2,
+      u2 IN VARCHAR2
    )
       RETURN BOOLEAN;
 
@@ -136,6 +154,37 @@ IS
             '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
          );
    END is_Uuid;
+
+
+   /* */
+   FUNCTION compare_Uuid (
+      u1 IN VARCHAR2,
+      u2 IN VARCHAR2
+   )
+      RETURN NUMBER
+   IS
+      l_u1 CONSTANT VARCHAR2(32767) := LOWER(TRIM(u1));
+      l_u2 CONSTANT VARCHAR2(32767) := LOWER(TRIM(u2));
+   BEGIN
+      RETURN CASE
+         WHEN l_u1 = l_u2 THEN 0
+         WHEN l_u1 < l_u2 THEN -1
+         WHEN l_u1 > l_u2 THEN 1
+         ELSE NULL
+      END;
+   END compare_Uuid;
+
+
+   /* */
+   FUNCTION equals_Uuid (
+      u1 IN VARCHAR2,
+      u2 IN VARCHAR2
+   )
+      RETURN BOOLEAN
+   IS
+   BEGIN
+      RETURN compare_Uuid(u1, u2) = 0;
+   END equals_Uuid;
 
 
    /* */
