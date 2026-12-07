@@ -3,7 +3,7 @@ IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.6.0} {25.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.2} {07.12.2026} Sulimoff$';
 
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
@@ -147,7 +147,7 @@ IS
              ITM_ID = p_itm_id;
 
       IF SQL%ROWCOUNT <> 1 THEN
-         raise_Technical_Error( 
+         raise_Technical_Error (
             p_code => 'MI_0607_ITEM_RESULT_NOT_UPDATED',
             p_info => 'MI_0600 result update failed: itm_id=' || p_itm_id || ', rows=' || SQL%ROWCOUNT
          );      
@@ -178,28 +178,28 @@ IS
 
    /* */
    PROCEDURE process_Document_Received (
-      p_original_req_uuid IN  MI_REQ.ORIGINAL_REQ_UUID%TYPE,
-      p_message_uuid      IN  MI_REQ.MESSAGE_UUID%TYPE,
-      p_correlation_id    IN  MI_REQ.CORRELATION_ID%TYPE,
+      p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
+      p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
+      p_correlation_id    IN MI_REQ.CORRELATION_ID%TYPE,
 
-      p_task_id           IN  RSD_BASES.TASKID%TYPE,
-      p_doc_type          IN  RSD_BASES.FILE_TYPE%TYPE,
-      p_doc_date          IN  RSD_BASES.DOCDATE%TYPE,
+      p_task_id           IN RSD_BASES.TASKID%TYPE,
+      p_doc_type          IN RSD_BASES.FILE_TYPE%TYPE,
+      p_doc_date          IN RSD_BASES.DOCDATE%TYPE,
 
-      p_file_name         IN  RSD_BASES.FILE_NAME%TYPE,
-      p_file_body         IN  MI_0600.BZIP_DATA%TYPE,
+      p_file_name         IN RSD_BASES.FILE_NAME%TYPE,
+      p_file_body         IN MI_0600.BZIP_DATA%TYPE,
 
-      p_req_id            OUT MI_REQ.REQ_ID%TYPE,
-      p_itm_id            OUT MI_0600.ITM_ID%TYPE,
+      p_req_id           OUT MI_REQ.REQ_ID%TYPE,
+      p_itm_id           OUT MI_0600.ITM_ID%TYPE,
 
-      p_base_id           OUT RSD_BASES.ID%TYPE,
-      p_file_type         OUT RSD_BASES.FILE_TYPE%TYPE,
-      p_parse_result      OUT NUMBER,
+      p_base_id          OUT RSD_BASES.ID%TYPE,
+      p_file_type        OUT RSD_BASES.FILE_TYPE%TYPE,
+      p_parse_result     OUT NUMBER,
 
-      p_ret_code          OUT NUMBER,
-      p_ret_info          OUT VARCHAR2,
-      p_inf_id            IN  MI_REQ.INF_ID%TYPE,
-      p_outfile_id        OUT RSD_OUTFILES.ID%TYPE
+      p_ret_code         OUT NUMBER,
+      p_ret_info         OUT VARCHAR2,
+      p_inf_id            IN MI_REQ.INF_ID%TYPE,
+      p_outfile_id       OUT RSD_OUTFILES.ID%TYPE
    )
    IS
       l_doc_type            RSD_BASES.FILE_TYPE%TYPE;
@@ -229,14 +229,14 @@ IS
       l_err                 VARCHAR2(32767);
 
       l_own_savepoint       DCL.T_Name;
-      l_business_savepoint  DCL.T_Name;
+      l_xxi_savePoint       DCL.T_Name;
 
       l_sqlerrm             VARCHAR2(2000);
       l_rollback_ok         BOOLEAN;
 
       l_log                 MI_Logger_T := g_log;
 
-
+      /* */
       PROCEDURE return_Duplicate_Request
       IS
       BEGIN
@@ -246,8 +246,8 @@ IS
          p_file_type    := NULL;
          p_parse_result := NULL;
 
-         p_ret_code := RET_FAIL;
-         p_ret_info := SUBSTR ( 'MI_0607_DUPLICATE_REQUEST: DOCUMENT_RECEIVED requestId already registered; requestId=' || l_original_req_uuid, 1, 4000 );
+         p_ret_code     := RET_FAIL;
+         p_ret_info     := SUBSTR ( 'MI_0607_DUPLICATE_REQUEST: DOCUMENT_RECEIVED requestId already registered; requestId=' || l_original_req_uuid, 1, 4000 );
 
          l_log.context (
             p_inf_id         => p_inf_id,
@@ -285,7 +285,7 @@ IS
          l_result_info       VARCHAR2(32767);
       BEGIN
          
-         IF NOT MI_Transaction.rollback_Savepoint( p_name => l_business_savepoint, p_log => l_log )
+         IF NOT MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log )
          THEN
             raise_Technical_Error (
                p_code => 'MI_0607_BUSINESS_ROLLBACK_FAILED',
@@ -303,11 +303,9 @@ IS
 
             IF l_existing_base_id IS NOT NULL THEN
                l_result_error_code := 'RSD_FILE_NAME_DUPLICATE';
-               l_result_prefix := l_result_error_code
-                  || ': file_name=' || l_file_name
-                  || ', existing_base_id=' || TO_CHAR(l_existing_base_id)
-                  || '; ';
+               l_result_prefix := l_result_error_code || ': file_name=' || l_file_name || ', existing_base_id=' || TO_CHAR(l_existing_base_id) || '; ';
             END IF;
+
          END IF;
 
          l_result_info := l_result_prefix || l_diagnostics || p_info;
@@ -356,8 +354,10 @@ IS
       p_ret_info     := NULL;
 
       IF p_inf_id IS NULL OR p_inf_id NOT IN ( cInf607, cInf608 ) THEN
-         p_ret_info := 'MI_0607_INVALID_INF_ID: expected 607 or 608';
+         p_ret_info := 'MI_0607_INVALID_INF_ID: допустимы только 607 or 608 ВС';
+
          RETURN;
+
       END IF;
 
       l_message_uuid      := TRIM(p_message_uuid);
@@ -457,7 +457,7 @@ IS
          
       END IF;
 
-      DCL.SavePoint(l_own_savepoint);
+      DCL.SavePoint( l_own_savepoint );
 
       -- 1. MI_REQ: durable integration journal header.
       l_request_result :=
@@ -467,7 +467,6 @@ IS
             p_original_req_uuid => l_original_req_uuid,
             p_ctaxreq_id        => l_task_id,
             p_message_uuid      => l_message_uuid,
-
             /*
                Входящий business request уже принят транспортом.
                Business result хранится на item.
@@ -484,7 +483,7 @@ IS
                p_log  => l_log
             );
             
-         l_business_savepoint := NULL;
+         l_xxi_savePoint := NULL;
 
          IF NOT l_rollback_ok THEN
             raise_Technical_Error(
@@ -494,11 +493,12 @@ IS
          END IF;
 
          IF duplicate_Request_Exists( p_inf_id, l_original_req_uuid ) THEN
-            return_Duplicate_Request;
+            return_Duplicate_Request();
             RETURN;
+
          END IF;
 
-         MI_ResultCtx.raise_Error(
+         MI_ResultCtx.raise_Error (
             MI_ResultCtx.wrap_Exception(
                p_cause => l_request_result,
                p_code  => 'MI_0607_REQUEST_HEADER_FAILED',
@@ -567,7 +567,7 @@ IS
       p_req_id := l_req_id;
       p_itm_id := l_itm_id;
 
-      l_log.context(
+      l_log.context (
          p_inf_id         => p_inf_id,
          p_req_id         => l_req_id,
          p_itm_id         => l_itm_id,
@@ -582,14 +582,14 @@ IS
       -- Далее идет вызов бизнес-модуля
       -- работа идет в своей SP и не влияет на наши сохраненные данные
       -- Business failure must not remove MI_REQ / MI_0600.
-      DCL.SavePoint( l_business_Savepoint );
+      DCL.SavePoint( l_xxi_savePoint );
 
       -- 3. Business module: create RSD_BASES.
       l_err       := NULL;
       l_file_type := NULL;
 
       l_base_Id :=
-         RD_PKG.CreateBase(
+         RD_PKG.CreateBase (
             pErr      => l_err,
             pFileType => l_file_type,
             pFName    => l_file_name,
@@ -603,9 +603,7 @@ IS
          return_Business_Failure (
             p_ret_code_value => RET_CREATE_BASE_FAILED,
             p_error_code     => 'CREATE_BASE_FAILED',
-            p_info           => 'RD_PKG.CreateBase failed: base_id='
-                             || NVL(TO_CHAR(l_base_id), '<NULL>')
-                             || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
+            p_info           => 'RD_PKG.CreateBase failed: base_id=' || NVL(TO_CHAR(l_base_id), '<NULL>') || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
             p_log_message    => 'RD_PKG.CreateBase rejected DOCUMENT_RECEIVED',
             p_action_code    => 'create_base_failed',
             p_error_layer    => 'XXI',
@@ -621,6 +619,7 @@ IS
 
       IF l_file_type IS NULL OR l_file_type <> l_doc_type
       THEN
+
          return_Business_Failure (
             p_ret_code_value => RET_DOC_TYPE_MISMATCH,
             p_error_code     => 'DOC_TYPE_MISMATCH',
@@ -644,7 +643,7 @@ IS
 
       IF SQL%ROWCOUNT <> 1 THEN
          
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0607_BASE_NOT_UPDATED',
             p_info => 'RSD_BASES metadata update failed: id=' || l_base_id || ', rows=' || SQL%ROWCOUNT 
          );
@@ -662,8 +661,7 @@ IS
             pOutFilename => NULL
          );
 
-l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
-
+      l_log.variable_Value('RD_PKG.Parsing:parse_result', l_parse_result );
 
       -- Разбор завершился с ошибкой
       IF l_parse_result IS NULL THEN
@@ -671,8 +669,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
          return_Business_Failure (
             p_ret_code_value => RET_PARSING_FAILED,
             p_error_code     => 'PARSING_FAILED',
-            p_info           => 'RD_PKG.Parsing failed: base_id=' || TO_CHAR(l_base_id)
-                             || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
+            p_info           => 'RD_PKG.Parsing failed: base_id=' || TO_CHAR(l_base_id) || ', pErr=' || NVL(SUBSTR(TRIM(l_err), 1, 4000), '<NULL>'),
             p_log_message    => 'RD_PKG.Parsing rejected DOCUMENT_RECEIVED',
             p_action_code    => 'parsing_failed',
             p_error_layer    => 'XXI',
@@ -714,7 +711,8 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
       p_parse_result := l_parse_result;
       p_outfile_id   := l_outfile_id;
 
-      l_log.variable_Value('l_base_id', p_base_id );
+      l_log.variable_Value( 'l_base_id'   , p_base_id    );
+      l_log.variable_Value( 'l_outfile_id', l_outfile_id );
 
       p_ret_code := RET_OK;
       p_ret_info := 'DOCUMENT_RECEIVED processed successfully';
@@ -725,7 +723,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
          p_details_text => TO_CLOB( 'base_id=' || l_base_id || ', file_type=' || l_file_type || ', parse_result=' || l_parse_result  )
       );
 
-      l_log.exit_f(
+      l_log.exit_f (
          p_function_name => 'process_Document_Received',
          p_message_text  => 'OK'
       );
@@ -739,7 +737,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
                p_log  => l_log
             );
             
-         l_business_savepoint := NULL;
+         l_xxi_savePoint := NULL;
 
          IF NOT l_rollback_ok THEN
             raise_Technical_Error (
@@ -750,7 +748,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
          END IF;
 
          IF duplicate_Request_Exists(p_inf_id, l_original_req_uuid) THEN
-            return_Duplicate_Request;
+            return_Duplicate_Request();
             RETURN;
          END IF;
 
@@ -768,7 +766,7 @@ l_log.variable_Value('RD_PKG.Parsing.parse_result', l_parse_result );
             p_name => l_own_savepoint,
             p_log  => l_log
          );
-         l_business_savepoint := NULL;
+         l_xxi_savePoint := NULL;
 
          l_log.error (
             p_message_text => 'process_Document_Received failed',

@@ -1,19 +1,7 @@
 CREATE OR REPLACE TYPE MI_Logger_T FORCE AS OBJECT
 (
    /*
-      Lightweight contextual wrapper над MI_Logger core.
-
-      SQL object type не поддерживает private attributes: Oracle требует
-      объявлять все attributes в type specification и делает их публичными.
-      Поэтому encapsulation обеспечивается контрактом использования:
-
-      - package-level экземпляр объявляется только в PACKAGE BODY;
-      - logger_name, package_name и wsp_id задаются конструктором;
-      - изменяемый correlation context задаётся только через context();
-      - read-only методы объявляют SELF IN и могут вызываться прямо на
-        package-level CONSTANT; context()/clear_Context() сохраняют SELF IN OUT;
-      - persistence, context resolution, filtering и autonomous transaction
-        остаются исключительно в MI_Logger package.
+      Lightweight wrapper над MI_Logger core.
    */
    logger_name     VARCHAR2(64),
    package_name    VARCHAR2(50),
@@ -162,11 +150,10 @@ CREATE OR REPLACE TYPE MI_Logger_T FORCE AS OBJECT
    )
 );
 /
-
 CREATE OR REPLACE TYPE BODY MI_Logger_T
 IS
 
-   ---------------------------------------------------------------------------
+   /* */
    CONSTRUCTOR FUNCTION MI_Logger_T (
       p_logger_name     IN VARCHAR2,
       p_package_name    IN VARCHAR2,
@@ -194,7 +181,7 @@ IS
    END MI_Logger_T;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE context (
       p_inf_id          IN NUMBER   DEFAULT NULL,
       p_req_id          IN NUMBER   DEFAULT NULL,
@@ -219,7 +206,7 @@ IS
    END context;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE clear_Context
    IS
    BEGIN
@@ -236,7 +223,7 @@ IS
    END clear_Context;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE log (
       SELF             IN MI_Logger_T,
       p_level         IN INTEGER,
@@ -277,7 +264,7 @@ IS
    END log;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE trace (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -295,7 +282,7 @@ IS
    END trace;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE debug (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -313,7 +300,7 @@ IS
    END debug;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE info (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -331,7 +318,7 @@ IS
    END info;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE warn (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -349,7 +336,7 @@ IS
    END warn;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE error (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -367,7 +354,7 @@ IS
    END error;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE fatal (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -385,7 +372,7 @@ IS
    END fatal;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE enter_f (
       SELF             IN MI_Logger_T,
       p_function_name  IN VARCHAR2,
@@ -422,7 +409,7 @@ IS
    END enter_f;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE exit_f (
       SELF             IN MI_Logger_T,
       p_function_name  IN VARCHAR2,
@@ -459,7 +446,7 @@ IS
    END exit_f;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    MEMBER PROCEDURE variable_Value (
       SELF             IN MI_Logger_T,
       p_variable_name  IN VARCHAR2,
@@ -480,7 +467,7 @@ IS
    END variable_Value;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    MEMBER PROCEDURE label (
       SELF            IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -497,7 +484,7 @@ IS
    END label;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    MEMBER PROCEDURE call_Stack (
       SELF            IN MI_Logger_T,
       p_message_text  IN VARCHAR2 DEFAULT NULL
@@ -513,7 +500,7 @@ IS
    END call_Stack;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    MEMBER PROCEDURE version (
       SELF             IN MI_Logger_T,
       p_object_name   IN VARCHAR2,

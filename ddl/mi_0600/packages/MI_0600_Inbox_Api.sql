@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {06.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.1} {07.12.2026} Sulimoff$';
 
    /*
       Регистрирует и публикует ZIP для 602/604/612 в транзакции caller.
@@ -36,9 +36,9 @@ IS
       p_bzip_data OUT MI_0600.BZIP_DATA%TYPE,
       p_ret_code  OUT NUMBER
    );
+
 END MI_0600_Inbox_Api;
 /
-
 CREATE OR REPLACE PACKAGE BODY MI_0600_Inbox_Api
 IS
    g_log CONSTANT MI_Logger_T := MI_Logger_T('mi.0600.inbox', $$PLSQL_UNIT);

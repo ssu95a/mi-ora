@@ -1,8 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_mbus
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.2.1} {19.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {06.12.2026} Sulimoff$';
 
 
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
@@ -68,7 +67,6 @@ IS
 
 END MI_mbus;
 /
-
 CREATE OR REPLACE PACKAGE BODY MI_mbus
 IS
 
@@ -139,7 +137,7 @@ IS
       );
 
 
-   ---------------------------------------------------------------------------
+      /* */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -148,7 +146,7 @@ IS
    END get_Version;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    PROCEDURE put_Common_Context (
       p_result        IN OUT NOCOPY MI_ResultCtx.exec_Result_t,
       p_call_uuid     IN VARCHAR2,
@@ -174,7 +172,7 @@ IS
    END put_Common_Context;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    FUNCTION scoped_Property (
       p_inf_id      IN MI_INF.INF_ID%TYPE,
       p_wsp_id      IN MI_WSP.WSP_ID%TYPE,
@@ -213,7 +211,7 @@ IS
    END scoped_Property;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    PROCEDURE resolve_Transport_Settings (
       p_inf_id          IN  MI_INF.INF_ID%TYPE,
       p_wsp_id          IN  MI_WSP.WSP_ID%TYPE,
@@ -328,7 +326,7 @@ IS
    END resolve_Transport_Settings;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    PROCEDURE call_Transport (
       p_request_xml         IN  CLOB,
       p_expected_action     IN  VARCHAR2,
@@ -496,7 +494,7 @@ IS
    END call_Transport;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    PROCEDURE send_Request (
       p_req_id  IN  MI_REQ.REQ_ID%TYPE,
       p_result  OUT MI_ResultCtx.exec_Result_t
@@ -734,7 +732,7 @@ IS
    END send_Request;
 
 
-   ---------------------------------------------------------------------------
+      /* */
    PROCEDURE send_Response (
       p_rsp_id  IN  MI_RSP.RSP_ID%TYPE,
       p_result  OUT MI_ResultCtx.exec_Result_t
@@ -975,7 +973,7 @@ IS
    END send_Response;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE send_Command (
       p_result      OUT MI_ResultCtx.exec_Result_t,
 

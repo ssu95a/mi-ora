@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.7} {06.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.2} {07.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -575,6 +575,7 @@ IS
 
 
       DCL.SavePoint( l_savepoint_name );
+
       IF l_savepoint_name IS NULL THEN
          RETURN failure_Result('MI_0600_CREATE_SAVEPOINT_FAILED', 'Could not create create_Request savepoint');
       END IF;
@@ -839,15 +840,11 @@ IS
       WHEN OTHERS THEN
          p_req_id   := NULL;
          p_itm_id   := NULL;
-         p_ret_code := RET_FAIL;
-         p_ret_info :=
-            SUBSTR(
-               'MI_0600_JDBC_WRAPPER_FAILED: ' || SQLERRM,
-               1,
-               4000
-            );
 
-         g_log.error(
+         p_ret_code := RET_FAIL;
+         p_ret_info := SUBSTR( 'MI_0600_JDBC_WRAPPER_FAILED: ' || SQLERRM, 1, 4000 );
+
+         g_log.error (
             p_message_text => 'create_Request JDBC wrapper failed',
             p_action_code  => 'jdbc_wrapper',
             p_details_text => TO_CLOB(SQLERRM)
@@ -984,22 +981,20 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
+
          p_ret_code := MI_Item_Result_Api.RET_FAIL;
-         p_ret_info :=
-            SUBSTR(
-               'MI_0600_JDBC_WRAPPER_FAILED: ' || SQLERRM,
-               1,
-               4000
-            );
+         p_ret_info := SUBSTR( 'MI_0600_JDBC_WRAPPER_FAILED: ' || SQLERRM, 1, 4000 );
 
          g_log.error(
             p_message_text => 'apply_Item_Result JDBC wrapper failed',
             p_action_code  => 'jdbc_wrapper',
             p_details_text => TO_CLOB(SQLERRM)
          );
+
    END apply_Item_Result;
 
 
+   /* */
    PROCEDURE map_Item_Result (
       p_itm_id        IN  NUMBER,
       p_payload_text  IN  CLOB,
@@ -1019,18 +1014,9 @@ IS
          RAISE_APPLICATION_ERROR( -20021, 'MI_0600 payload mapper supports JSON only' );
       END IF;
 
-      SELECT JSON_VALUE(
-                p_payload_text,
-                '$.state' RETURNING NUMBER NULL ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.message' RETURNING VARCHAR2(2000) NULL ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.errorCode' RETURNING VARCHAR2(100) NULL ON ERROR
-             )
+      SELECT JSON_VALUE( p_payload_text, '$.state' RETURNING NUMBER NULL ON ERROR  ),
+             JSON_VALUE( p_payload_text, '$.message' RETURNING VARCHAR2(2000) NULL ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.errorCode' RETURNING VARCHAR2(100) NULL ON ERROR )
         INTO l_state,
              l_message,
              l_error_code
@@ -1058,33 +1044,39 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_log.error(
+         l_log.error (
             p_message_text => 'map_Item_Result failed',
             p_action_code  => 'map_payload',
             p_details_text => TO_CLOB(SQLERRM)
          );
 
          RAISE;
+
    END map_Item_Result;
 
 
+   /* */
    PROCEDURE on_Request_Sent (
       p_req_id IN MI_REQ.REQ_ID%TYPE
    )
    IS
    BEGIN
+
       UPDATE MI_0600
          SET DSEND_STAMP = SYSTIMESTAMP
-       WHERE REQ_ID = p_req_id
+       WHERE
+             REQ_ID = p_req_id
          AND DSEND_STAMP IS NULL;
 
       IF SQL%ROWCOUNT > 0 THEN
-         g_log.info(
-            p_message_text =>
-               'MI_0600 request marked as sent, req_id=' || p_req_id,
+
+         g_log.info (
+            p_message_text => 'MI_0600 request marked as sent, req_id=' || p_req_id,
             p_action_code  => 'request_sent'
          );
+
       END IF;
+
    END on_Request_Sent;
 
 END MI_0600_Api;
