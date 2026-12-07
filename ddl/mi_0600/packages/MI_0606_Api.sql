@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {26.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.3} {07.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -814,7 +814,8 @@ IS
        WHERE REQ_ID = p_req_id
          FOR UPDATE;
 
-      IF p_doc_key IS NOT NULL AND TRIM(l_item_uuid) <> TRIM(p_doc_key)
+      IF p_doc_key IS NOT NULL
+         AND LOWER(TRIM(l_item_uuid)) <> LOWER(TRIM(p_doc_key))
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_DOC_KEY_MISMATCH',
@@ -841,13 +842,15 @@ IS
          Сначала только разрешаем req_id.
          Блокировка request всегда должна быть первой.
       */
-      SELECT REQ_ID,
-             ITM_ID
+      SELECT i.REQ_ID,
+             i.ITM_ID
         INTO p_req_id,
              p_itm_id
-        FROM MI_0600
-       WHERE 
-             EXTERNAL_UUID = TRIM(p_doc_key);
+        FROM MI_0600 i
+        JOIN MI_REQ r
+          ON r.REQ_ID = i.REQ_ID
+       WHERE r.INF_ID = cInfId
+         AND LOWER(TRIM(i.EXTERNAL_UUID)) = LOWER(TRIM(p_doc_key));
 
       SELECT STATUS_CD,
              CORRELATION_ID

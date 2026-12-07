@@ -50,6 +50,103 @@ DECLARE
    END assert_True;
 
 
+   PROCEDURE check_Doc_Key_Case
+   IS
+      l_result         MI_ResultCtx.exec_Result_t;
+      l_fixture_req_id MI_REQ.REQ_ID%TYPE;
+      l_fixture_itm_id MI_0600.ITM_ID%TYPE;
+      l_request_uuid   MI_REQ.EXTERNAL_UUID%TYPE;
+      l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
+      l_mixed_doc_key  MI_0600.EXTERNAL_UUID%TYPE :=
+         'AbCdEf' || SUBSTR(MI_Utils.uuid_V7, 7);
+      l_saved_status   MI_REQ.STATUS_CD%TYPE;
+   BEGIN
+      SAVEPOINT mi_0606_doc_key_smoke;
+
+      l_result := MI_Request_Api.create_Request(p_inf_id => 606);
+      assert_True(MI_ResultCtx.is_Success(l_result), 'cannot create 606 fixture: ' || l_result.result_code);
+      l_fixture_req_id := TO_NUMBER(l_result.parameters('req_id'));
+      l_request_uuid   := l_result.parameters('external_uuid');
+
+      INSERT INTO MI_0600 (
+         EXTERNAL_UUID, REQ_ID, CZIP_NAME, BZIP_DATA,
+         IZIP_SIZE, IZIP_FILES_COUNT, ICREATE_TYPE
+      )
+      VALUES (
+         l_mixed_doc_key, l_fixture_req_id, 'MI_0606_SMOKE_' || l_mixed_doc_key, EMPTY_BLOB(),
+         0, 1, 1
+      )
+      RETURNING ITM_ID INTO l_fixture_itm_id;
+
+      l_result := MI_Request_Api.take_For_Proc(l_fixture_req_id);
+      assert_True(MI_ResultCtx.is_Success(l_result), 'cannot take 606 fixture: ' || l_result.result_code);
+
+      l_result := MI_Request_Api.to_Sent(l_fixture_req_id);
+      assert_True(MI_ResultCtx.is_Success(l_result), 'cannot mark 606 fixture SENT: ' || l_result.result_code);
+
+      BEGIN
+         MI_0606_Api.apply_Document_Submitted(
+            p_request_uuid  => l_request_uuid,
+            p_message_uuid  => l_message_uuid,
+            p_doc_key       => '0' || SUBSTR(l_mixed_doc_key, 2),
+            p_status        => 'SUCCESS',
+            p_response_time => SYSTIMESTAMP,
+            p_req_id        => l_req_id,
+            p_itm_id        => l_itm_id,
+            p_ret_code      => l_ret_code,
+            p_ret_info      => l_ret_info
+         );
+         fail('DOCUMENT_SUBMITTED accepted a different docKey');
+      EXCEPTION
+         WHEN MI_ResultCtx.result_Failed_Exc THEN
+            l_result := MI_ResultCtx.current_Result;
+            assert_True(l_result.result_code = 'MI_0606_DOC_KEY_MISMATCH',
+                        'unexpected error for a different docKey: ' || l_result.result_code);
+      END;
+
+      MI_0606_Api.apply_Document_Submitted(
+         p_request_uuid  => l_request_uuid,
+         p_message_uuid  => l_message_uuid,
+         p_doc_key       => LOWER(l_mixed_doc_key),
+         p_status        => 'SUCCESS',
+         p_response_time => SYSTIMESTAMP,
+         p_req_id        => l_req_id,
+         p_itm_id        => l_itm_id,
+         p_ret_code      => l_ret_code,
+         p_ret_info      => l_ret_info
+      );
+      assert_True(
+         l_ret_code = MI_0606_Api.RET_OK AND l_req_id = l_fixture_req_id AND l_itm_id = l_fixture_itm_id,
+         'DOCUMENT_SUBMITTED did not accept lowercase docKey: ' || l_ret_info
+      );
+
+      MI_0606_Api.apply_Document_Status(
+         p_message_uuid  => MI_Utils.uuid_V7,
+         p_doc_key       => LOWER(l_mixed_doc_key),
+         p_state         => 'PROCESSED',
+         p_message       => NULL,
+         p_response_time => SYSTIMESTAMP,
+         p_req_id        => l_req_id,
+         p_itm_id        => l_itm_id,
+         p_ret_code      => l_ret_code,
+         p_ret_info      => l_ret_info
+      );
+      assert_True(
+         l_ret_code = MI_0606_Api.RET_OK AND l_req_id = l_fixture_req_id AND l_itm_id = l_fixture_itm_id,
+         'DOCUMENT_STATUS did not accept lowercase docKey: ' || l_ret_info
+      );
+
+      SELECT STATUS_CD INTO l_saved_status FROM MI_REQ WHERE REQ_ID = l_fixture_req_id;
+      assert_True(l_saved_status = MI_Request_Api.STATUS_DONE, '606 fixture did not reach DONE');
+
+      ROLLBACK TO mi_0606_doc_key_smoke;
+   EXCEPTION
+      WHEN OTHERS THEN
+         ROLLBACK TO mi_0606_doc_key_smoke;
+         RAISE;
+   END check_Doc_Key_Case;
+
+
 BEGIN
    DBMS_OUTPUT.put_line('1. package version');
 
@@ -263,6 +360,12 @@ BEGIN
    );
 
    DBMS_OUTPUT.put_line('   OK');
+
+   ---------------------------------------------------------------------------
+   DBMS_OUTPUT.put_line('9. document callbacks match UUID docKey regardless of letter case');
+   check_Doc_Key_Case;
+   DBMS_OUTPUT.put_line('   OK');
+
    DBMS_OUTPUT.put_line('MI_0606_Api smoke test passed');
 END;
 /
