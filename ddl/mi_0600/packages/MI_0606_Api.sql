@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.3} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.4} {07.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -142,8 +142,7 @@ IS
               item -> FAIL;
               request -> DONE.
 
-      Переход RSD_OUTFILES.REC_STATE из 2 в 5 здесь пока не выполняется:
-              terminal semantics source row требует отдельного подтверждения.
+      DOCUMENT_SUBMITTED меняет только журнал MI.
    */
    PROCEDURE apply_Document_Submitted (
    
@@ -167,13 +166,16 @@ IS
 
       PROCESSED:
          item -> OK;
-         request -> DONE.
+         request -> DONE;
+         RSD_OUTFILES.REC_STATE: '2' -> '3'.
 
       ERROR_STATE / ERROR_INTERNAL / ERROR_PROCESSING:
          item -> FAIL;
-         request -> DONE.
+         request -> DONE;
+         RSD_OUTFILES.REC_STATE: '2' -> 'A'.
 
-      Переход RSD_OUTFILES.REC_STATE из 2 в 5 пока не выполняется.
+      Поиск по docKey без учёта регистра. Обе записи обновляются в одной
+      транзакции. Повтор по message UUID возвращает RET_ALREADY_APPLIED.
    */
    PROCEDURE apply_Document_Status (
       p_message_uuid   IN  MI_REQ.MESSAGE_UUID%TYPE,
@@ -200,7 +202,7 @@ IS
 
       Это не MI_REQ.STATUS_ERROR.
 
-      Переход RSD_OUTFILES.REC_STATE из 2 в 5 пока не выполняется.
+      FAULT меняет только журнал MI.
    */
    PROCEDURE apply_Fault (
       p_request_uuid   IN  MI_REQ.EXTERNAL_UUID%TYPE,
@@ -228,6 +230,7 @@ IS
 
    cFileTypePb2 CONSTANT RSD_OUTFILES.FILE_TYPE%TYPE := 'PB2';
    cDocTypePb2  CONSTANT VARCHAR2(100) := 'IMPOSSIBILITY_RESPONSE';
+   cJournalPrefix CONSTANT VARCHAR2(8) := 'MI_0606_';
 
    /* Глобальный logger для простых операций без локального context. */
    g_log MI_Logger_T := MI_Logger_T( p_logger_name => cLogger, p_package_name => $$PLSQL_UNIT );
@@ -491,7 +494,7 @@ IS
          Для 606 используем его как технический ключ source row.
          Исходное имя документа хранится в MI_0600_F.
       */
-      RETURN 'MI_0606_'  || TO_CHAR(p_outfile_id);
+      RETURN cJournalPrefix || TO_CHAR(p_outfile_id);
       
    END journal_Name;
 
@@ -722,7 +725,7 @@ IS
             );
       END;
 
-      IF l_journal_name IS NULL OR SUBSTR(l_journal_name, 1, LENGTH('MI_0606_')) <> 'MI_0606_'
+      IF l_journal_name IS NULL OR SUBSTR(l_journal_name, 1, LENGTH(cJournalPrefix)) <> cJournalPrefix
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_JOURNAL_LINK',
@@ -834,6 +837,7 @@ IS
       p_itm_id         OUT MI_0600.ITM_ID%TYPE,
       p_status_cd      OUT MI_REQ.STATUS_CD%TYPE,
       p_current_msg    OUT MI_0600.MESSAGE_UUID%TYPE,
+      p_journal_name   OUT MI_0600.CZIP_NAME%TYPE,
       p_correlation_id OUT MI_REQ.CORRELATION_ID%TYPE
    )
    IS
@@ -862,12 +866,14 @@ IS
          AND INF_ID = cInfId
          FOR UPDATE;
 
-      SELECT MESSAGE_UUID
-        INTO p_current_msg
+      SELECT MESSAGE_UUID,
+             CZIP_NAME
+        INTO p_current_msg,
+             p_journal_name
         FROM MI_0600
-       WHERE 
-             ITM_ID = p_itm_id
+       WHERE ITM_ID = p_itm_id
          AND REQ_ID = p_req_id
+         AND LOWER(TRIM(EXTERNAL_UUID)) = LOWER(TRIM(p_doc_key))
          FOR UPDATE;
          
    END lock_By_Doc_Key;
@@ -954,10 +960,6 @@ IS
       END IF;
 
 
-      /*
-         MI request/item lifecycle завершён. RSD_OUTFILES.REC_STATE=5 здесь
-         намеренно не устанавливается до подтверждения terminal source rules.
-      */
       l_transition := MI_Request_Api.to_Success(p_req_id);
 
       IF MI_ResultCtx.is_Failed(l_transition) THEN
@@ -1208,10 +1210,13 @@ IS
 
       l_status_cd       MI_REQ.STATUS_CD%TYPE;
       l_current_msg     MI_0600.MESSAGE_UUID%TYPE;
+      l_journal_name    MI_0600.CZIP_NAME%TYPE;
       l_correlation_id  MI_REQ.CORRELATION_ID%TYPE;
 
       l_ires_code       MI_0600.IRES_CODE%TYPE;
       l_error_code      MI_0600.ERROR_CODE%TYPE;
+      l_outfile_id      RSD_OUTFILES.ID%TYPE;
+      l_rec_state       RSD_OUTFILES.REC_STATE%TYPE;
 
       l_savepoint       DCL.T_Name;
       l_rollback_ok     BOOLEAN;
@@ -1292,6 +1297,7 @@ IS
             
             p_status_cd     => l_status_cd,
             p_current_msg   => l_current_msg,
+            p_journal_name  => l_journal_name,
             p_correlation_id=> l_correlation_id
          );
 
@@ -1315,9 +1321,11 @@ IS
       IF l_state = 'PROCESSED' THEN
          l_ires_code  := MI_Item_Result_Api.RESPONSE_OK;
          l_error_code := NULL;
+         l_rec_state  := '3';
       ELSE
          l_ires_code  := MI_Item_Result_Api.RESPONSE_FAIL;
          l_error_code := l_state;
+         l_rec_state  := 'A';
       END IF;
 
       apply_Terminal_Result(
@@ -1344,13 +1352,42 @@ IS
 
       IF p_ret_code IS NULL OR p_ret_code <> RET_OK THEN
          rollback_For_Result();
-      ELSE
-         l_log.info(
-            p_message_text => 'DOCUMENT_STATUS applied',
-            p_action_code  => 'document_status',
-            p_details_text => TO_CLOB('state=' || l_state)
+         RETURN;
+      END IF;
+
+      -- Связь с конкретным исходящим файлом зафиксирована при регистрации 606.
+      IF l_journal_name IS NULL
+         OR NOT REGEXP_LIKE(l_journal_name, '^' || cJournalPrefix || '-?[0-9]+$', 'c')
+      THEN
+         raise_Technical_Error(
+            p_code => 'MI_0606_INVALID_JOURNAL_LINK',
+            p_info => 'Invalid SEND_DOCUMENT journal link: itm_id=' || p_itm_id
          );
       END IF;
+
+      l_outfile_id := TO_NUMBER(SUBSTR(l_journal_name, LENGTH(cJournalPrefix) + 1));
+
+      UPDATE RSD_OUTFILES
+         SET REC_STATE = l_rec_state
+       WHERE ID = l_outfile_id
+         AND REC_STATE = '2'
+         AND LOWER(TRIM(DOCKEY)) = LOWER(TRIM(p_doc_key));
+
+      IF SQL%ROWCOUNT <> 1 THEN
+         raise_Technical_Error(
+            p_code => 'MI_0606_SOURCE_STATE_NOT_UPDATED',
+            p_info => 'DOCUMENT_STATUS could not update RSD_OUTFILES'
+                      || '; outfile_id=' || l_outfile_id
+                      || '; docKey=' || TRIM(p_doc_key)
+                      || '; expected_state=2; target_state=' || l_rec_state
+         );
+      END IF;
+
+      l_log.info(
+         p_message_text => 'DOCUMENT_STATUS applied',
+         p_action_code  => 'document_status',
+         p_details_text => TO_CLOB('state=' || l_state || '; outfile_id=' || l_outfile_id || '; rec_state=' || l_rec_state)
+      );
 
    EXCEPTION
       WHEN OTHERS THEN
@@ -1866,7 +1903,7 @@ IS
             p_itm_id     => l_existing_itm
          )
       THEN
-         IF l_source.rec_state IS NULL OR TRIM(l_source.rec_state) NOT IN ('2', '5')
+         IF l_source.rec_state IS NULL OR TRIM(l_source.rec_state) NOT IN ('2', '3', '5', 'A')
          THEN
             raise_Technical_Error(
                p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
@@ -1905,7 +1942,7 @@ IS
       END IF;
 
 
-      IF TRIM(l_source.rec_state) IN ('2', '5') THEN
+      IF TRIM(l_source.rec_state) IN ('2', '3', '5', 'A') THEN
          raise_Technical_Error(
             p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
             p_info => 'Captured/completed source has no MI journal'

@@ -50,7 +50,7 @@ DECLARE
    END assert_True;
 
 
-   PROCEDURE check_Doc_Key_Case
+   PROCEDURE check_Submitted_Doc_Key_Case
    IS
       l_result         MI_ResultCtx.exec_Result_t;
       l_fixture_req_id MI_REQ.REQ_ID%TYPE;
@@ -59,7 +59,6 @@ DECLARE
       l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
       l_mixed_doc_key  MI_0600.EXTERNAL_UUID%TYPE :=
          'AbCdEf' || SUBSTR(MI_Utils.uuid_V7, 7);
-      l_saved_status   MI_REQ.STATUS_CD%TYPE;
    BEGIN
       SAVEPOINT mi_0606_doc_key_smoke;
 
@@ -120,31 +119,12 @@ DECLARE
          'DOCUMENT_SUBMITTED did not accept lowercase docKey: ' || l_ret_info
       );
 
-      MI_0606_Api.apply_Document_Status(
-         p_message_uuid  => MI_Utils.uuid_V7,
-         p_doc_key       => LOWER(l_mixed_doc_key),
-         p_state         => 'PROCESSED',
-         p_message       => NULL,
-         p_response_time => SYSTIMESTAMP,
-         p_req_id        => l_req_id,
-         p_itm_id        => l_itm_id,
-         p_ret_code      => l_ret_code,
-         p_ret_info      => l_ret_info
-      );
-      assert_True(
-         l_ret_code = MI_0606_Api.RET_OK AND l_req_id = l_fixture_req_id AND l_itm_id = l_fixture_itm_id,
-         'DOCUMENT_STATUS did not accept lowercase docKey: ' || l_ret_info
-      );
-
-      SELECT STATUS_CD INTO l_saved_status FROM MI_REQ WHERE REQ_ID = l_fixture_req_id;
-      assert_True(l_saved_status = MI_Request_Api.STATUS_DONE, '606 fixture did not reach DONE');
-
       ROLLBACK TO mi_0606_doc_key_smoke;
    EXCEPTION
       WHEN OTHERS THEN
          ROLLBACK TO mi_0606_doc_key_smoke;
          RAISE;
-   END check_Doc_Key_Case;
+   END check_Submitted_Doc_Key_Case;
 
 
 BEGIN
@@ -362,8 +342,8 @@ BEGIN
    DBMS_OUTPUT.put_line('   OK');
 
    ---------------------------------------------------------------------------
-   DBMS_OUTPUT.put_line('9. document callbacks match UUID docKey regardless of letter case');
-   check_Doc_Key_Case;
+   DBMS_OUTPUT.put_line('9. DOCUMENT_SUBMITTED matches UUID docKey regardless of letter case');
+   check_Submitted_Doc_Key_Case;
    DBMS_OUTPUT.put_line('   OK');
 
    DBMS_OUTPUT.put_line('MI_0606_Api smoke test passed');

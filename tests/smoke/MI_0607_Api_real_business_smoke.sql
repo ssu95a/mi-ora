@@ -11,6 +11,8 @@
 --      verify RD_PKG contract before using against shared environments.
 --   6. For each PB2 case, use a fixture whose successful Parsing generates
 --      the expected number of PB2 rows (0, 1 or several) for its new base.
+--   7. A single PB2 must be eligible for 606 capture, with REC_STATE='0',
+--      UUID TASKID/DOCKEY and nonempty FILEBODY.
 --
 -- This test NEVER COMMITs. It rolls back the package-created MI/RSD rows.
 -- If called business code commits or performs autonomous work, rollback cannot
@@ -20,7 +22,8 @@
 -- this test exercises:
 --   1. a REAL CreateBase -> Parsing happy path;
 --   2. a deterministic DOC_TYPE_MISMATCH business failure using the same
---      valid payload with the opposite declared docType.
+--      valid payload with the opposite declared docType;
+--   3. for a single PB2, 606 DOCUMENT_STATUS, including replay and rollback.
 
 SET SERVEROUTPUT ON SIZE UNLIMITED
 SET FEEDBACK ON
@@ -71,6 +74,124 @@ DECLARE
          fail(p_message);
       END IF;
    END;
+
+   PROCEDURE check_606_Document_Status(p_outfile_id IN RSD_OUTFILES.ID%TYPE)
+   IS
+      l_result          MI_ResultCtx.exec_Result_t;
+      l_606_req_id      MI_REQ.REQ_ID%TYPE;
+      l_606_itm_id      MI_0600.ITM_ID%TYPE;
+      l_applied_req_id  MI_REQ.REQ_ID%TYPE;
+      l_applied_itm_id  MI_0600.ITM_ID%TYPE;
+      l_606_doc_key     RSD_OUTFILES.DOCKEY%TYPE;
+      l_reply_uuid      MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
+      l_reply_time      TIMESTAMP WITH TIME ZONE := SYSTIMESTAMP;
+      l_state           VARCHAR2(30);
+      l_target_state    RSD_OUTFILES.REC_STATE%TYPE;
+      l_source_state    RSD_OUTFILES.REC_STATE%TYPE;
+      l_status_cd       MI_REQ.STATUS_CD%TYPE;
+      l_current_msg     MI_0600.MESSAGE_UUID%TYPE;
+      l_ires_code       MI_0600.IRES_CODE%TYPE;
+      l_error_code      MI_0600.ERROR_CODE%TYPE;
+      l_saved_time      MI_0600.TRES_TIME%TYPE;
+      l_states CONSTANT SYS.ODCIVARCHAR2LIST :=
+         SYS.ODCIVARCHAR2LIST('PROCESSED', 'ERROR_STATE', 'ERROR_INTERNAL', 'ERROR_PROCESSING');
+
+      PROCEDURE apply_Status(p_doc_key IN VARCHAR2, p_time IN TIMESTAMP WITH TIME ZONE)
+      IS
+      BEGIN
+         MI_0606_Api.apply_Document_Status(
+            p_message_uuid  => l_reply_uuid,
+            p_doc_key       => p_doc_key,
+            p_state         => l_state,
+            p_message       => NULL,
+            p_response_time => p_time,
+            p_req_id        => l_applied_req_id,
+            p_itm_id        => l_applied_itm_id,
+            p_ret_code      => l_ret_code,
+            p_ret_info      => l_ret_info
+         );
+      END apply_Status;
+
+   BEGIN
+      MI_0606_Api.create_Request(
+         p_outfile_id => p_outfile_id,
+         p_req_id     => l_606_req_id,
+         p_itm_id     => l_606_itm_id,
+         p_ret_code   => l_ret_code,
+         p_ret_info   => l_ret_info
+      );
+      assert_true(l_ret_code = MI_0606_Api.RET_OK, '606 capture failed: ' || l_ret_info);
+      SELECT DOCKEY INTO l_606_doc_key FROM RSD_OUTFILES WHERE ID = p_outfile_id;
+
+      l_result := MI_Request_Api.take_For_Proc(l_606_req_id);
+      assert_true(MI_ResultCtx.is_Success(l_result), 'cannot take 606 request: ' || l_result.result_code);
+      l_result := MI_Request_Api.to_Sent(l_606_req_id);
+      assert_true(MI_ResultCtx.is_Success(l_result), 'cannot mark 606 request SENT: ' || l_result.result_code);
+
+      SAVEPOINT mi_0606_before_callback;
+
+      -- A source in the wrong state must roll back the MI result as well.
+      UPDATE RSD_OUTFILES SET REC_STATE = '0' WHERE ID = p_outfile_id;
+      l_state := 'PROCESSED';
+      BEGIN
+         apply_Status(LOWER(l_606_doc_key), l_reply_time);
+         fail('606 callback accepted REC_STATE=0');
+      EXCEPTION
+         WHEN MI_ResultCtx.result_Failed_Exc THEN
+            l_result := MI_ResultCtx.current_Result;
+            assert_true(l_result.result_code = 'MI_0606_SOURCE_STATE_NOT_UPDATED',
+                        'unexpected 606 failure: ' || l_result.result_code);
+      END;
+      SELECT REC_STATE INTO l_source_state FROM RSD_OUTFILES WHERE ID = p_outfile_id;
+      SELECT STATUS_CD INTO l_status_cd FROM MI_REQ WHERE REQ_ID = l_606_req_id;
+      SELECT MESSAGE_UUID INTO l_current_msg FROM MI_0600 WHERE ITM_ID = l_606_itm_id;
+      assert_true(l_source_state = '0' AND l_status_cd = MI_Request_Api.STATUS_SENT AND l_current_msg IS NULL,
+                  '606 MI result survived a failed source update');
+      ROLLBACK TO mi_0606_before_callback;
+
+      FOR i IN 1 .. l_states.COUNT LOOP
+         l_state := l_states(i);
+         l_target_state := CASE l_state WHEN 'PROCESSED' THEN '3' ELSE 'A' END;
+         apply_Status(LOWER(l_606_doc_key), l_reply_time);
+         assert_true(l_ret_code = MI_0606_Api.RET_OK AND l_applied_req_id = l_606_req_id
+                     AND l_applied_itm_id = l_606_itm_id, l_state || ' failed: ' || l_ret_info);
+
+         apply_Status(UPPER(l_606_doc_key), l_reply_time + INTERVAL '1' MINUTE);
+         assert_true(l_ret_code = MI_0606_Api.RET_ALREADY_APPLIED AND l_applied_req_id = l_606_req_id
+                     AND l_applied_itm_id = l_606_itm_id, l_state || ' replay failed: ' || l_ret_info);
+
+         SELECT REC_STATE INTO l_source_state FROM RSD_OUTFILES WHERE ID = p_outfile_id;
+         SELECT STATUS_CD INTO l_status_cd FROM MI_REQ WHERE REQ_ID = l_606_req_id;
+         SELECT MESSAGE_UUID, IRES_CODE, ERROR_CODE, TRES_TIME
+           INTO l_current_msg, l_ires_code, l_error_code, l_saved_time
+           FROM MI_0600 WHERE ITM_ID = l_606_itm_id;
+
+         assert_true(l_source_state = l_target_state AND l_status_cd = MI_Request_Api.STATUS_DONE
+                     AND l_current_msg = l_reply_uuid AND l_saved_time = l_reply_time,
+                     'unexpected persisted 606 result for ' || l_state);
+         IF l_state = 'PROCESSED' THEN
+            assert_true(l_ires_code = MI_Item_Result_Api.RESPONSE_OK AND l_error_code IS NULL,
+                        '606 journal should contain a successful result');
+         ELSE
+            assert_true(l_ires_code = MI_Item_Result_Api.RESPONSE_FAIL AND l_error_code = l_state,
+                        '606 journal should contain ' || l_state);
+         END IF;
+
+         MI_0606_Api.create_Request(
+            p_outfile_id => p_outfile_id,
+            p_req_id     => l_applied_req_id,
+            p_itm_id     => l_applied_itm_id,
+            p_ret_code   => l_ret_code,
+            p_ret_info   => l_ret_info
+         );
+         assert_true(l_ret_code = MI_0606_Api.RET_EXISTS AND l_applied_req_id = l_606_req_id
+                     AND l_applied_itm_id = l_606_itm_id, l_state || ' capture replay failed: ' || l_ret_info);
+
+         ROLLBACK TO mi_0606_before_callback;
+      END LOOP;
+
+      DBMS_OUTPUT.put_line('606 DOCUMENT_STATUS: all states, replay and rollback passed');
+   END check_606_Document_Status;
 
 BEGIN
    -- No DML before this savepoint. Do not allow business code to COMMIT.
@@ -194,6 +315,7 @@ BEGIN
    IF l_count = 1 THEN
       assert_true(l_parse_result = 1, 'expected Parsing result 1 for the single-PB2 fixture');
       assert_true(l_outfile_id = l_expected_id, 'expected actual PB2 row ID in p_outfile_id');
+      check_606_Document_Status(l_outfile_id);
    ELSE
       assert_true(l_outfile_id IS NULL, 'expected NULL p_outfile_id without a unique PB2');
    END IF;
