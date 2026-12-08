@@ -749,9 +749,7 @@ IS
 
       l_created        BOOLEAN := FALSE;
       l_linked         BOOLEAN := FALSE;
-      l_dml_started    BOOLEAN := FALSE;
       l_savepoint_name DCL.T_Name;
-      l_rolled_back    BOOLEAN;
 
       l_result      MI_ResultCtx.exec_Result_t;
       l_sqlcode     PLS_INTEGER;
@@ -856,8 +854,7 @@ IS
       );
 
 
-      DCL.SavePoint(l_savepoint_name);
-      l_dml_started := TRUE;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
 
       IF l_person_id IS NULL THEN
@@ -918,25 +915,13 @@ IS
       RETURN l_result;
 
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         RAISE;
+
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
-
-         IF l_dml_started THEN
-            l_dml_started := FALSE;
-            l_rolled_back :=
-               MI_Transaction.rollback_Savepoint(
-                  p_name => l_savepoint_name,
-                  p_log  => l_log
-               );
-
-            IF NOT l_rolled_back THEN
-               l_log.warn(
-                  p_message_text => 'DCL rollback was not performed',
-                  p_action_code  => 'rollback_skipped'
-               );
-            END IF;
-         END IF;
 
          l_log.context(
             p_inf_id    => p_inf_id,
@@ -949,6 +934,8 @@ IS
             p_action_code  => 'get_or_create',
             p_details_text => TO_CLOB(l_sqlerrm)
          );
+
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          l_result :=
             MI_ResultCtx.from_Exception(

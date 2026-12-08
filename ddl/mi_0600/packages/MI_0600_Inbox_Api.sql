@@ -65,7 +65,6 @@ IS
       l_ret_code  NUMBER;
       l_ret_info  VARCHAR2(4000);
       l_name_count PLS_INTEGER;
-      l_rollback_ok BOOLEAN;
       l_result    MI_ResultCtx.exec_Result_t;
       l_log       MI_Logger_T := g_log;
    BEGIN
@@ -104,10 +103,7 @@ IS
          END IF;
       END LOOP;
 
-      DCL.SavePoint(l_savepoint);
-      IF l_savepoint IS NULL THEN
-         MI_ResultCtx.raise_Error('MI_0600_INCOMING_SAVEPOINT_FAILED', 'Could not create receive_Archive savepoint');
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint);
 
       MI_0600_Api.create_Request(
          p_inf_id            => p_inf_id,
@@ -169,6 +165,10 @@ IS
          p_action_code  => 'receive_archive'
       );
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
+         RAISE;
+
       WHEN OTHERS THEN
          l_result := MI_ResultCtx.from_Exception(
             p_sqlcode => SQLCODE,
@@ -177,14 +177,7 @@ IS
             p_info    => 'Could not receive incoming ZIP'
          );
 
-         l_rollback_ok := MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
-         IF NOT l_rollback_ok THEN
-            l_result := MI_ResultCtx.wrap_Exception(
-               p_cause => l_result,
-               p_code  => 'MI_0600_INCOMING_ROLLBACK_FAILED',
-               p_info  => 'Could not roll back receive_Archive. Caller ROLLBACK is required'
-            );
-         END IF;
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
          p_req_id            := NULL;
          p_itm_id            := NULL;
@@ -200,9 +193,6 @@ IS
             p_details_text => l_result.cause_details
          );
 
-         IF NOT l_rollback_ok THEN
-            MI_ResultCtx.raise_Error(l_result);
-         END IF;
    END receive_Archive;
 
    PROCEDURE take_Archive (

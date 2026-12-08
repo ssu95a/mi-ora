@@ -102,10 +102,6 @@ IS
    cFps_Check CONSTANT VARCHAR2(100)       := 'SMEV.202.CHECK';
    cLogger    CONSTANT VARCHAR2(64)        := 'mi.0202';
    
-   cApp_Error_Code CONSTANT PLS_INTEGER := -20003;
-
-   e_Rollback_Failed EXCEPTION;
-   PRAGMA EXCEPTION_INIT(e_Rollback_Failed, -20003);
 
 
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
@@ -129,38 +125,6 @@ IS
       doc_issuer_name  MI_PERSON.DOC_ISSUER_NAME%TYPE
    );
 
-
-   /* */
-   PROCEDURE rollback_Or_Raise (
-      p_name  IN OUT NOCOPY DCL.T_Name,
-      p_log   IN            MI_Logger_T
-   )
-   IS
-      l_rolled_back BOOLEAN;
-   BEGIN
-      l_rolled_back :=
-         MI_Transaction.rollback_Savepoint(
-            p_name => p_name,
-            p_log  => p_log
-         );
-
-      IF l_rolled_back IS NULL OR NOT l_rolled_back THEN
-         p_log.fatal(
-            p_message_text => 'MI_0202 savepoint rollback failed',
-            p_action_code  => 'rollback'
-         );
-
-         /*
-            Java не должен дойти до commit после неуспешного локального
-            rollback. Для всех client-visible application errors пакета
-            используется один закреплённый номер; identity находится в text.
-         */
-         RAISE_APPLICATION_ERROR(
-            cApp_Error_Code,
-            'MI_0202_ROLLBACK_FAILED: local savepoint rollback failed'
-         );
-      END IF;
-   END rollback_Or_Raise;
 
 
    /* */
@@ -781,7 +745,6 @@ IS
 
       l_result            MI_ResultCtx.exec_Result_t;
       l_savepoint_name    DCL.T_Name;
-      l_dml_started       BOOLEAN := FALSE;
       l_sqlcode           PLS_INTEGER;
       l_sqlerrm           VARCHAR2(2000);
 
@@ -939,8 +902,7 @@ IS
              l_fact_address
         FROM dual;
 
-      DCL.SavePoint(l_savepoint_name);
-      l_dml_started := TRUE;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       l_person_result :=
          MI_Person_Api.get_Or_Create(
@@ -949,9 +911,8 @@ IS
          );
 
       IF MI_ResultCtx.is_Failed(l_person_result) THEN
-         l_dml_started := FALSE;
 
-         rollback_Or_Raise(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -978,9 +939,8 @@ IS
                p_cause => l_person_result
             );
 
-         l_dml_started := FALSE;
 
-         rollback_Or_Raise(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -1044,21 +1004,15 @@ IS
          );
 
    EXCEPTION
-      WHEN e_Rollback_Failed THEN
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
          RAISE;
 
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         IF l_dml_started THEN
-            l_dml_started := FALSE;
-
-            rollback_Or_Raise(
-               p_name => l_savepoint_name,
-               p_log  => l_log
-            );
-         END IF;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          l_log.error(
             p_message_text => 'create_Item failed',
@@ -1158,7 +1112,6 @@ IS
       l_fps_result      VARCHAR2(4000);
 
       l_savepoint_name  DCL.T_Name;
-      l_dml_started     BOOLEAN := FALSE;
       l_phase           VARCHAR2(30) := 'validate';
       l_sqlcode         PLS_INTEGER;
       l_sqlerrm         VARCHAR2(2000);
@@ -1200,8 +1153,7 @@ IS
          RETURN;
       END IF;
 
-      DCL.SavePoint(l_savepoint_name);
-      l_dml_started := TRUE;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       l_phase := 'create_request';
 
@@ -1291,9 +1243,8 @@ IS
       END IF;
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
-         l_dml_started := FALSE;
 
-         rollback_Or_Raise(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -1330,21 +1281,15 @@ IS
       END IF;
 
    EXCEPTION
-      WHEN e_Rollback_Failed THEN
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
          RAISE;
 
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         IF l_dml_started THEN
-            l_dml_started := FALSE;
-
-            rollback_Or_Raise(
-               p_name => l_savepoint_name,
-               p_log  => l_log
-            );
-         END IF;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          p_req_id   := NULL;
          p_itm_id   := NULL;

@@ -7,11 +7,20 @@ IS
    */
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.0} {19.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {09.12.2026} Sulimoff$';
+
+   savepoint_Failed_Exc EXCEPTION;
+   PRAGMA EXCEPTION_INIT(savepoint_Failed_Exc, -20003);
 
    /* */
    FUNCTION get_Version
       RETURN VARCHAR2;
+
+
+   /* Создаёт DCL savepoint или поднимает savepoint_Failed_Exc. */
+   PROCEDURE create_Savepoint (
+      p_name OUT NOCOPY DCL.T_Name
+   );
 
 
    /*
@@ -21,13 +30,12 @@ IS
       инициировала повторную попытку rollback из внешнего exception handler.
       NULL savepoint считается успешно обработанным.
 
-      Функция не выполняет COMMIT или полный ROLLBACK.
+      При сбое поднимает savepoint_Failed_Exc.
    */
-   FUNCTION rollback_Savepoint (
+   PROCEDURE rollback_Savepoint (
       p_name  IN OUT NOCOPY DCL.T_Name,
       p_log   IN            MI_Logger_T
-   )
-      RETURN BOOLEAN;
+   );
 
 
    /*
@@ -47,6 +55,8 @@ END MI_Transaction;
 CREATE OR REPLACE PACKAGE BODY MI_Transaction
 IS
 
+   cSavepoint_Error CONSTANT PLS_INTEGER := -20003;
+
    /* */
    FUNCTION get_Version
       RETURN VARCHAR2
@@ -54,6 +64,29 @@ IS
    BEGIN
       RETURN VERSION;
    END get_Version;
+
+
+   /* */
+   PROCEDURE create_Savepoint (
+      p_name OUT NOCOPY DCL.T_Name
+   )
+   IS
+   BEGIN
+      p_name := NULL;
+      DCL.SavePoint(p_name);
+
+      IF p_name IS NULL THEN
+         RAISE savepoint_Failed_Exc;
+      END IF;
+   EXCEPTION
+      WHEN OTHERS THEN
+         p_name := NULL;
+         RAISE_APPLICATION_ERROR(
+            cSavepoint_Error,
+            'MI_TRANSACTION_SAVEPOINT_UNAVAILABLE: DCL did not create a savepoint',
+            SQLCODE <> cSavepoint_Error
+         );
+   END create_Savepoint;
 
 
    /* */
@@ -79,11 +112,10 @@ IS
 
 
    /* */
-   FUNCTION rollback_Savepoint (
+   PROCEDURE rollback_Savepoint (
       p_name  IN OUT NOCOPY DCL.T_Name,
       p_log   IN            MI_Logger_T
    )
-      RETURN BOOLEAN
    IS
       l_name DCL.T_Name;
       l_result BOOLEAN;
@@ -92,7 +124,9 @@ IS
       l_name := p_name;
       l_result := rollback_Savepoint_Impl(p_name);
 
-      RETURN l_result IS NOT NULL AND l_result;
+      IF l_result IS NULL OR NOT l_result THEN
+         RAISE savepoint_Failed_Exc;
+      END IF;
 
    EXCEPTION
    
@@ -103,7 +137,11 @@ IS
             p_details_text => TO_CLOB( 'savepoint=' || l_name || '; error='  || SQLERRM )
          );
 
-      RETURN FALSE;
+         RAISE_APPLICATION_ERROR(
+            cSavepoint_Error,
+            'MI_TRANSACTION_ROLLBACK_FAILED: savepoint=' || l_name || '; caller ROLLBACK is required',
+            SQLCODE <> cSavepoint_Error
+         );
       
    END rollback_Savepoint;
 

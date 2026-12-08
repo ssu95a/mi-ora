@@ -265,14 +265,7 @@ IS
          l_item_table := normalize_Item_Table(p_item_table);
       END IF;
 
-      DCL.SavePoint(l_savepoint_name);
-
-      IF l_savepoint_name IS NULL THEN
-         MI_ResultCtx.raise_Error(
-            p_code => 'REQUEST_SUP_SAVEPOINT_FAILED',
-            p_info => 'DCL did not create the apply_Request savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       l_result :=
          MI_Request_Api.create_Request(
@@ -391,6 +384,10 @@ IS
       );
 
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         RAISE;
+
       WHEN OTHERS THEN
          l_result :=
             MI_ResultCtx.from_Exception(
@@ -400,19 +397,7 @@ IS
                p_info    => 'Request registration failed'
             );
 
-         IF NOT MI_Transaction.rollback_Savepoint(
-                   p_name => l_savepoint_name,
-                   p_log  => l_log
-                )
-         THEN
-            MI_ResultCtx.raise_Error(
-               MI_ResultCtx.wrap_Exception(
-                  p_cause => l_result,
-                  p_code  => 'REQUEST_SUP_ROLLBACK_FAILED',
-                  p_info  => 'Request registration rollback failed; caller ROLLBACK is required'
-               )
-            );
-         END IF;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          p_req_id := NULL;
          p_itm_id := NULL;
@@ -432,6 +417,7 @@ IS
             p_action_code  => 'apply_request',
             p_details_text => TO_CLOB(p_ret_info)
          );
+
          l_log.exit_f(
             p_function_name => 'apply_Request',
             p_message_text  =>

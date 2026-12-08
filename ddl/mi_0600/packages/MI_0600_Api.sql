@@ -388,18 +388,6 @@ IS
 
       l_log                MI_Logger_T := g_log;
 
-      /* Откатывает изменения вызова и поднимает ошибку при сбое отката. */
-      PROCEDURE rollback_Create_Request(p_cause_info IN VARCHAR2)
-      IS
-      BEGIN
-         IF NOT MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log) THEN
-            MI_ResultCtx.raise_Error(
-               p_code       => 'MI_0600_CREATE_ROLLBACK_FAILED',
-               p_info       => 'Could not roll back create_Request',
-               p_cause_info => p_cause_info
-            );
-         END IF;
-      END rollback_Create_Request;
 
       /*
          Ищет уже зарегистрированный запрос по INF_ID и нормализованному
@@ -574,11 +562,7 @@ IS
       END IF;
 
 
-      DCL.SavePoint( l_savepoint_name );
-
-      IF l_savepoint_name IS NULL THEN
-         RETURN failure_Result('MI_0600_CREATE_SAVEPOINT_FAILED', 'Could not create create_Request savepoint');
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
          l_log.exit_f(
@@ -604,7 +588,7 @@ IS
 
       IF MI_ResultCtx.is_Failed(l_request_result) THEN
 
-         rollback_Create_Request(l_request_result.cause_info);
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -692,7 +676,7 @@ IS
 
    EXCEPTION
       WHEN e_Duplicate_Archive THEN
-         rollback_Create_Request(SQLERRM);
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -710,7 +694,7 @@ IS
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         rollback_Create_Request(l_sqlerrm);
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
             RETURN l_result;
@@ -744,11 +728,15 @@ IS
          l_result.parameters('ret_code') := TO_CHAR(RET_FAIL);
          RETURN l_result;
 
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         RAISE;
+
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         rollback_Create_Request(l_sqlerrm);
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          l_log.error(
             p_message_text => 'create_Request failed',
@@ -834,7 +822,7 @@ IS
       );
 
    EXCEPTION
-      WHEN e_Duplicate_Archive THEN
+      WHEN e_Duplicate_Archive OR MI_Transaction.savepoint_Failed_Exc THEN
          RAISE;
 
       WHEN OTHERS THEN
@@ -980,6 +968,9 @@ IS
       );
 
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         RAISE;
+
       WHEN OTHERS THEN
 
          p_ret_code := MI_Item_Result_Api.RET_FAIL;

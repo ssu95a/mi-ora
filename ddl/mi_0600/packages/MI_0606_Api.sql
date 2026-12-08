@@ -464,24 +464,6 @@ IS
 
 
    /* */
-   PROCEDURE rollback_Or_Raise (
-      p_name  IN OUT DCL.T_Name,
-      p_code  IN     VARCHAR2,
-      p_info  IN     VARCHAR2
-   )
-   IS
-   BEGIN
-      IF NOT MI_Transaction.rollback_Savepoint( p_name => p_name, p_log  => g_log  )
-      THEN
-         raise_Technical_Error(
-            p_code => p_code,
-            p_info => p_info
-         );
-      END IF;
-   END rollback_Or_Raise;
-
-
-   /* */
    FUNCTION journal_Name (
       p_outfile_id IN RSD_OUTFILES.ID%TYPE
    )
@@ -1001,20 +983,10 @@ IS
       l_correlation_id  MI_REQ.CORRELATION_ID%TYPE;
 
       l_savepoint       DCL.T_Name;
-      l_rollback_ok     BOOLEAN;
 
       l_log             MI_Logger_T := g_log;
 
 
-      PROCEDURE rollback_For_Result
-      IS
-      BEGIN
-         rollback_Or_Raise(
-            p_name => l_savepoint,
-            p_code => 'MI_0606_SUBMITTED_ROLLBACK_FAILED',
-            p_info => 'Не удалось завершить DOCUMENT_SUBMITTED без изменений; требуется полный rollback транзакции'
-         );
-      END rollback_For_Result;
       
    BEGIN
    
@@ -1068,14 +1040,7 @@ IS
          );
       END IF;
 
-      DCL.SavePoint(l_savepoint);
-
-      IF l_savepoint IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_SUBMITTED_SAVEPOINT_UNAVAILABLE',
-            p_info => 'DCL did not create the DOCUMENT_SUBMITTED savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint);
 
       BEGIN
       
@@ -1094,7 +1059,7 @@ IS
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
          
-            rollback_For_Result();
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_NO_DATA;
             p_ret_info := 'SEND_DOCUMENT request/item not found';
@@ -1115,7 +1080,7 @@ IS
          
          IF l_status_cd = MI_Request_Api.STATUS_SENT THEN
 
-            rollback_For_Result();
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_OK;
             p_ret_info := 'DOCUMENT_SUBMITTED SUCCESS accepted';
@@ -1128,7 +1093,7 @@ IS
 
          IF l_status_cd = MI_Request_Api.STATUS_DONE THEN
 
-            rollback_For_Result();
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_ALREADY_APPLIED;
             p_ret_info := 'Request already completed';
@@ -1137,7 +1102,7 @@ IS
             
          END IF;
 
-         rollback_For_Result();
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
          p_ret_code := RET_BAD_STATE;
          p_ret_info := 'Request must be SENT for DOCUMENT_SUBMITTED SUCCESS, actual=' || MI_Request_Api.status_Name(l_status_cd);
@@ -1166,7 +1131,7 @@ IS
 
       IF p_ret_code IS NULL OR p_ret_code <> RET_OK 
       THEN         
-         rollback_For_Result();
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
       ELSE
          l_log.info(
             p_message_text => 'DOCUMENT_SUBMITTED terminal result applied',
@@ -1178,12 +1143,13 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_rollback_ok := MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log  );
          l_log.error (
             p_message_text => 'apply_Document_Submitted failed',
             p_action_code  => 'submitted',
-            p_details_text => TO_CLOB( SQLERRM || CHR(10) || DBMS_UTILITY.format_error_backtrace || CHR(10) || 'own_rollback=' || MI_Utils.to_Char(l_rollback_ok) )
+            p_details_text => TO_CLOB( SQLERRM || CHR(10) || DBMS_UTILITY.format_error_backtrace )
          );
+
+         MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log  );
 
          RAISE;
          
@@ -1219,19 +1185,9 @@ IS
       l_rec_state       RSD_OUTFILES.REC_STATE%TYPE;
 
       l_savepoint       DCL.T_Name;
-      l_rollback_ok     BOOLEAN;
 
       l_log             MI_Logger_T := g_log;
 
-      PROCEDURE rollback_For_Result
-      IS
-      BEGIN
-         rollback_Or_Raise (
-            p_name => l_savepoint,
-            p_code => 'MI_0606_STATUS_ROLLBACK_FAILED',
-            p_info => 'Не удалось завершить DOCUMENT_STATUS без изменений; требуется полный rollback транзакции'
-         );
-      END rollback_For_Result;
       
    BEGIN
    
@@ -1277,14 +1233,7 @@ IS
       END IF;
 
 
-      DCL.SavePoint(l_savepoint);
-
-      IF l_savepoint IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_STATUS_SAVEPOINT_UNAVAILABLE',
-            p_info => 'DCL did not create the DOCUMENT_STATUS savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint);
 
 
       BEGIN
@@ -1303,7 +1252,7 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            rollback_For_Result();
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_NO_DATA;
             p_ret_info := 'SEND_DOCUMENT item not found';
@@ -1351,7 +1300,7 @@ IS
       );
 
       IF p_ret_code IS NULL OR p_ret_code <> RET_OK THEN
-         rollback_For_Result();
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
          RETURN;
       END IF;
 
@@ -1392,7 +1341,6 @@ IS
    EXCEPTION
       WHEN OTHERS THEN
          
-         l_rollback_ok := MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log );
          l_log.error (
             p_message_text => 'apply_Document_Status failed',
             p_action_code  => 'document_status',
@@ -1401,11 +1349,10 @@ IS
                      SQLERRM 
                      || CHR(10) 
                      || DBMS_UTILITY.format_error_backtrace
-                     || CHR(10)
-                     || 'own_rollback='
-                     || MI_Utils.to_Char(l_rollback_ok)
                   )
          );
+
+         MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log );
 
          RAISE;
          
@@ -1435,19 +1382,9 @@ IS
       l_fault_code      VARCHAR2(100);
 
       l_savepoint       DCL.T_Name;
-      l_rollback_ok     BOOLEAN;
 
       l_log             MI_Logger_T := g_log;
 
-      PROCEDURE rollback_For_Result
-      IS
-      BEGIN
-         rollback_Or_Raise(
-            p_name => l_savepoint,
-            p_code => 'MI_0606_FAULT_ROLLBACK_FAILED',
-            p_info => 'Не удалось завершить FAULT без изменений; требуется полный rollback транзакции'
-         );
-      END rollback_For_Result;
       
    BEGIN
       
@@ -1490,14 +1427,7 @@ IS
          );
       END IF;
 
-      DCL.SavePoint(l_savepoint);
-
-      IF l_savepoint IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_FAULT_SAVEPOINT_UNAVAILABLE',
-            p_info => 'DCL did not create the FAULT savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint);
 
       BEGIN
          
@@ -1515,7 +1445,7 @@ IS
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
          
-            rollback_For_Result();
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_NO_DATA;
             p_ret_info := 'SEND_DOCUMENT request not found';
@@ -1553,7 +1483,7 @@ IS
       );
 
       IF p_ret_code IS NULL OR p_ret_code <> RET_OK THEN
-         rollback_For_Result();
+         MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
       ELSE
          l_log.info(
             p_message_text => 'FAULT applied',
@@ -1565,16 +1495,15 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_savepoint,
-               p_log  => l_log
-            );
-
          l_log.error(
             p_message_text => 'apply_Fault failed',
             p_action_code  => 'fault',
-            p_details_text => TO_CLOB( SQLERRM || CHR(10)  || DBMS_UTILITY.format_error_backtrace || CHR(10) || 'own_rollback=' || MI_Utils.to_Char(l_rollback_ok)  )
+            p_details_text => TO_CLOB( SQLERRM || CHR(10)  || DBMS_UTILITY.format_error_backtrace  )
+         );
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_savepoint,
+            p_log  => l_log
          );
 
          RAISE;
@@ -1832,7 +1761,6 @@ IS
       l_existing_itm    MI_0600.ITM_ID%TYPE;
 
       l_savepoint_name  DCL.T_Name;
-      l_rollback_ok     BOOLEAN;
 
       l_sqlerrm         VARCHAR2(2000);
    BEGIN
@@ -1849,14 +1777,7 @@ IS
       END IF;
 
 
-      DCL.SavePoint(l_savepoint_name);
-
-      IF l_savepoint_name IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_SAVEPOINT_UNAVAILABLE',
-            p_info => 'DCL did not create the create_Request savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
 
       BEGIN
@@ -1881,11 +1802,7 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            rollback_Or_Raise(
-               p_name => l_savepoint_name,
-               p_code => 'MI_0606_CREATE_ROLLBACK_FAILED',
-               p_info => 'Не удалось откатить create_Request'
-            );
+            MI_Transaction.rollback_Savepoint(l_savepoint_name, g_log);
 
             p_ret_code := RET_NO_DATA;
             p_ret_info := 'RSD_OUTFILES row not found: id=' || p_outfile_id;
@@ -1919,11 +1836,7 @@ IS
             );
          END IF;
 
-         rollback_Or_Raise(
-            p_name => l_savepoint_name,
-            p_code => 'MI_0606_CREATE_ROLLBACK_FAILED',
-            p_info => 'Не удалось откатить concurrent create_Request replay'
-         );
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, g_log);
 
          p_req_id   := l_existing_req;
          p_itm_id   := l_existing_itm;
@@ -1968,23 +1881,13 @@ IS
          изменений внутри wrapper.
       */
       IF p_ret_code <> RET_OK THEN
-         rollback_Or_Raise(
-            p_name => l_savepoint_name,
-            p_code => 'MI_0606_CREATE_ROLLBACK_FAILED',
-            p_info => 'Не удалось откатить rejected create_Request'
-         );
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, g_log);
       END IF;
 
 
    EXCEPTION
       WHEN OTHERS THEN
          l_sqlerrm := SQLERRM;
-
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_savepoint_name,
-               p_log  => g_log
-            );
 
          g_log.error(
             p_message_text => 'create_Request failed',
@@ -1993,10 +1896,12 @@ IS
                      l_sqlerrm
                   || CHR(10)
                   || DBMS_UTILITY.format_error_backtrace
-                  || CHR(10)
-                  || 'own_rollback='
-                  || MI_Utils.to_Char(l_rollback_ok)
                )
+         );
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_savepoint_name,
+            p_log  => g_log
          );
 
          RAISE;
@@ -2030,7 +1935,6 @@ IS
       l_scanned_count     PLS_INTEGER := 0;
 
       l_savepoint_name    DCL.T_Name;
-      l_rollback_ok       BOOLEAN;
       l_sqlerrm           VARCHAR2(2000);
 
       l_log               MI_Logger_T := g_log;
@@ -2101,14 +2005,7 @@ IS
       l_log.enter_f( p_function_name => 'capture_Pending', p_message_text  => 'max_count=' || l_max_count || ', scan_max=' || l_scan_max );
 
       -- Technical failure должен удалить весь batch этого вызова.
-      DCL.SavePoint(l_savepoint_name);
-
-      IF l_savepoint_name IS NULL THEN
-         raise_Technical_Error (
-            p_code => 'MI_0606_CAPTURE_SAVEPOINT_UNAVAILABLE',
-            p_info => 'DCL did not create the capture_Pending savepoint'
-         );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       OPEN c_source;
 
@@ -2241,12 +2138,6 @@ IS
             CLOSE c_source;
          END IF;
 
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_savepoint_name,
-               p_log  => l_log
-            );
-
          l_log.error(
             p_message_text => 'capture_Pending failed',
             p_action_code  => 'capture',
@@ -2258,10 +2149,12 @@ IS
                   || CHR(10)
                   || 'captured_before_failure='
                   || p_captured_count
-                  || CHR(10)
-                  || 'own_rollback='
-                  || MI_Utils.to_Char(l_rollback_ok)
                )
+         );
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_savepoint_name,
+            p_log  => l_log
          );
 
 

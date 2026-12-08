@@ -1113,28 +1113,9 @@ IS
       l_result                MI_ResultCtx.exec_Result_t;
       l_sqlcode               PLS_INTEGER;
       l_sqlerrm               VARCHAR2(2000);
-      l_rollback_ok           BOOLEAN;
 
       l_log                   MI_Logger_T := g_log;
 
-
-      /* */
-      PROCEDURE rollback_For_Result
-      IS
-      BEGIN
-         IF NOT MI_Transaction.rollback_Savepoint(
-                   p_name => l_savepoint_name,
-                   p_log  => l_log
-                )
-         THEN
-            MI_ResultCtx.raise_Error(
-               p_code => 'REQUEST_FAILURE_ROLLBACK_FAILED',
-               p_info =>
-                  'Не удалось завершить обработку без изменений; '
-                  || 'требуется полный rollback транзакции'
-            );
-         END IF;
-      END rollback_For_Result;
 
 
       /* */
@@ -1215,16 +1196,7 @@ IS
       );
 
 
-      DCL.SavePoint(l_savepoint_name);
-
-      IF l_savepoint_name IS NULL THEN
-         RETURN
-            failure_Result(
-               p_code     => 'REQUEST_FAILURE_SAVEPOINT_UNAVAILABLE',
-               p_info     => 'DCL did not create the operation savepoint',
-               p_ret_code => RET_FAIL
-            );
-      END IF;
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
 
       /*
@@ -1248,7 +1220,7 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            rollback_For_Result;
+            MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
             RETURN
                failure_Result(
@@ -1270,7 +1242,7 @@ IS
 
       IF l_status_cd = STATUS_ERROR THEN
          IF TRIM(l_current_message_uuid) = TRIM(p_message_uuid) THEN
-            rollback_For_Result;
+            MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
             l_log.info(
                p_message_text => 'Request failure already applied',
@@ -1295,7 +1267,7 @@ IS
             RETURN l_result;
          END IF;
 
-         rollback_For_Result;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          RETURN
             failure_Result(
@@ -1315,7 +1287,7 @@ IS
 
 
       IF l_status_cd <> STATUS_SENT THEN
-         rollback_For_Result;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          RETURN
             failure_Result(
@@ -1347,7 +1319,7 @@ IS
       l_row_count := SQL%ROWCOUNT;
 
       IF l_row_count <> 1 THEN
-         rollback_For_Result;
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          RETURN
             failure_Result(
@@ -1403,15 +1375,13 @@ IS
 
 
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         RAISE;
+
       WHEN OTHERS THEN
          l_sqlcode     := SQLCODE;
          l_sqlerrm     := SQLERRM;
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_savepoint_name,
-               p_log  => l_log
-            );
-
          l_log.error(
             p_message_text => 'apply_Request_Failure failed',
             p_action_code  => 'apply_failure',
@@ -1420,11 +1390,11 @@ IS
                      l_sqlerrm
                   || CHR(10)
                   || DBMS_UTILITY.format_error_backtrace
-                  || CHR(10)
-                  || 'own_rollback='
-                  || MI_Utils.to_Char(l_rollback_ok)
+
                )
          );
+
+         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
          l_result :=
             MI_ResultCtx.from_Exception(
@@ -1435,19 +1405,6 @@ IS
             );
 
          add_Transport_Context(l_result);
-
-         IF NOT l_rollback_ok THEN
-            l_result :=
-               MI_ResultCtx.wrap_Exception(
-                  p_cause => l_result,
-                  p_code  => 'REQUEST_FAILURE_ROLLBACK_FAILED',
-                  p_info  =>
-                     'Не удалось откатить собственную работу; '
-                     || 'требуется полный rollback транзакции'
-               );
-
-            MI_ResultCtx.raise_Error(l_result);
-         END IF;
 
          RETURN l_result;
    END apply_Request_Failure_Impl;

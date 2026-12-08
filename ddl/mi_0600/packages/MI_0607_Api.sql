@@ -233,7 +233,6 @@ IS
       l_xxi_savePoint       DCL.T_Name;
 
       l_sqlerrm             VARCHAR2(2000);
-      l_rollback_ok         BOOLEAN;
 
       l_log                 MI_Logger_T := g_log;
 
@@ -286,14 +285,7 @@ IS
          l_result_info       VARCHAR2(32767);
       BEGIN
          
-         IF NOT MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log )
-         THEN
-            raise_Technical_Error (
-               p_code => 'MI_0607_BUSINESS_ROLLBACK_FAILED',
-               p_info => 'Не удалось откатить изменения RSD; требуется полный rollback транзакции'
-            );
-            
-         END IF;
+         MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log );
 
          IF p_ret_code_value = RET_CREATE_BASE_FAILED AND l_base_id = 0 THEN
             -- Проверяем запись, которая осталась после отката работы CreateBase.
@@ -458,7 +450,7 @@ IS
          
       END IF;
 
-      DCL.SavePoint( l_own_savepoint );
+      MI_Transaction.create_Savepoint(l_own_savepoint);
 
       -- 1. MI_REQ: durable integration journal header.
       l_request_result :=
@@ -478,20 +470,11 @@ IS
 
       IF MI_ResultCtx.is_Failed(l_request_result) THEN
          /* MI_Request_Api converts INSERT failures to MI_ResultCtx. */
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_own_savepoint,
-               p_log  => l_log
-            );
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_own_savepoint,
+            p_log  => l_log
+         );
             
-         l_xxi_savePoint := NULL;
-
-         IF NOT l_rollback_ok THEN
-            raise_Technical_Error(
-               p_code => 'MI_0607_ROLLBACK_FAILED',
-               p_info => 'Не удалось откатить собственную работу после ошибки MI_REQ'
-            );
-         END IF;
 
          IF duplicate_Request_Exists( p_inf_id, l_original_req_uuid ) THEN
             return_Duplicate_Request();
@@ -583,7 +566,7 @@ IS
       -- Далее идет вызов бизнес-модуля
       -- работа идет в своей SP и не влияет на наши сохраненные данные
       -- Business failure must not remove MI_REQ / MI_0600.
-      DCL.SavePoint( l_xxi_savePoint );
+      MI_Transaction.create_Savepoint(l_xxi_savePoint);
 
       -- 3. Business module: create RSD_BASES.
       l_err       := NULL;
@@ -732,21 +715,11 @@ IS
    EXCEPTION
       WHEN DUP_VAL_ON_INDEX THEN
          l_sqlerrm     := SQLERRM;
-         l_rollback_ok :=
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_own_savepoint,
-               p_log  => l_log
-            );
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_own_savepoint,
+            p_log  => l_log
+         );
             
-         l_xxi_savePoint := NULL;
-
-         IF NOT l_rollback_ok THEN
-            raise_Technical_Error (
-               p_code    => 'MI_0607_ROLLBACK_FAILED',
-               p_info    => 'Не удалось откатить собственную работу после unique conflict',
-               p_details => TO_CLOB(l_sqlerrm)
-            );
-         END IF;
 
          IF duplicate_Request_Exists(p_inf_id, l_original_req_uuid) THEN
             return_Duplicate_Request();
@@ -763,16 +736,16 @@ IS
 
       WHEN OTHERS THEN
          l_sqlerrm     := SQLERRM;
-         l_rollback_ok := MI_Transaction.rollback_Savepoint(
-            p_name => l_own_savepoint,
-            p_log  => l_log
-         );
-         l_xxi_savePoint := NULL;
 
          l_log.error (
             p_message_text => 'process_Document_Received failed',
             p_action_code  => 'process',
-            p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace || CHR(10) || 'own_rollback=' || MI_Utils.to_Char(l_rollback_ok) )
+            p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace )
+         );
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_own_savepoint,
+            p_log  => l_log
          );
 
          RAISE;

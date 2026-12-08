@@ -567,7 +567,7 @@ IS
       );
 
 
-      DCL.SavePoint(l_savepoint_name);
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       -- Блокировка запроса всегда выполняется первой: она сериализует все результаты элементов для 
       -- одного запроса и предотвращает гонку данных при выполнении финального теста SENT -> DONE.
@@ -885,6 +885,9 @@ IS
          );
 
    EXCEPTION
+      WHEN MI_Transaction.savepoint_Failed_Exc THEN
+         RAISE;
+
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
