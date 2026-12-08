@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.2} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.3} {09.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -414,8 +414,12 @@ IS
               FROM MI_REQ
              WHERE INF_ID = p_inf_id
                AND CASE WHEN INF_ID IN (602, 604, 612)
-                        THEN LOWER(COALESCE(TRIM(ORIGINAL_REQ_UUID), TRIM(MESSAGE_UUID)))
-                   END = l_delivery_uuid;
+                        THEN COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID)
+                   END = l_delivery_uuid
+               AND CASE WHEN INF_ID IN (602, 604, 612)
+                         AND COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) IS NOT NULL
+                        THEN INF_ID
+                   END = p_inf_id;
 
          EXCEPTION
             WHEN NO_DATA_FOUND THEN

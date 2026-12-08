@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Item_Result_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.3} {26.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.4} {09.12.2026} Sulimoff$';
 
 
    /*
@@ -582,7 +582,7 @@ IS
                 l_status_cd,
                 l_correlation_id
            FROM MI_REQ
-          WHERE EXTERNAL_UUID = TRIM(p_request_uuid)
+          WHERE EXTERNAL_UUID = LOWER(TRIM(p_request_uuid))
             FOR UPDATE;
 
       EXCEPTION
@@ -638,7 +638,7 @@ IS
             INTO l_itm_id,
                  l_current_message
             USING l_req_id,
-                  TRIM(p_item_uuid);
+                  LOWER(TRIM(p_item_uuid));
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
@@ -670,7 +670,7 @@ IS
          
          try_Complete_Request();
 
-         IF TRIM(l_current_message) = TRIM(p_message_uuid) THEN
+         IF l_current_message = LOWER(TRIM(p_message_uuid)) THEN
             l_log.info(
                p_message_text => 'Item result already applied',
                p_action_code  => 'already_applied'
@@ -832,7 +832,7 @@ IS
          USING l_ires_code,
                l_cres_info,
                p_response_time,
-               TRIM(p_message_uuid),
+               LOWER(TRIM(p_message_uuid)),
                l_error_code,
                l_itm_id;
 

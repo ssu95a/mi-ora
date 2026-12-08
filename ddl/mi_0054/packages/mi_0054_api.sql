@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.1} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.2} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -103,7 +103,7 @@ create or replace package body mi_0054_api is
       SELECT 1
         INTO l_dummy
         FROM MI_0054
-       WHERE LOWER(TRIM(SIG_ID)) = p_sig_id
+       WHERE SIG_ID = p_sig_id
          AND ROWNUM = 1;
 
       RETURN TRUE;
@@ -265,9 +265,9 @@ create or replace package body mi_0054_api is
       p_ret_code          := RET_FAIL;
       p_ret_info          := NULL;
 
-      l_message_uuid      := TRIM(p_message_uuid);
+      l_message_uuid      := LOWER(TRIM(p_message_uuid));
       l_original_req_uuid := LOWER(TRIM(p_original_req_uuid));
-      l_input_correlation := TRIM(p_correlation_id);
+      l_input_correlation := LOWER(TRIM(p_correlation_id));
 
       l_log.context (
          p_inf_id         => cInf54,
@@ -690,7 +690,7 @@ create or replace package body mi_0054_api is
            FROM MI_0054 i
            JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
           WHERE r.INF_ID = cInf54
-            AND LOWER(TRIM(i.SIG_ID)) = l_sig_parent_id;
+            AND i.SIG_ID = l_sig_parent_id;
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN

@@ -9,7 +9,8 @@ DECLARE
    l_original_uuid  MI_REQ.ORIGINAL_REQ_UUID%TYPE := 'ab' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_parent_sig_id  MI_0054.SIG_ID%TYPE := 'cd' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_other_sig_id   MI_0054.SIG_ID%TYPE := 'ef' || SUBSTR(MI_Utils.uuid_V7, 3);
-   l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
+   l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := 'ab' || SUBSTR(MI_Utils.uuid_V7, 3);
+   l_correlation_id MI_REQ.CORRELATION_ID%TYPE := 'cd' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_payload        CLOB := TO_CLOB('{"fixture":true}');
    l_result         MI_ResultCtx.exec_Result_t;
    l_parent_req_id  MI_REQ.REQ_ID%TYPE;
@@ -85,25 +86,50 @@ BEGIN
 
    l_result := MI_Request_Api.create_Request(
       p_inf_id            => 54,
-      p_original_req_uuid => UPPER(l_original_uuid),
-      p_message_uuid      => l_message_uuid,
+      p_original_req_uuid => ' ' || UPPER(l_original_uuid) || ' ',
+      p_message_uuid      => UPPER(l_message_uuid),
+      p_correlation_id    => UPPER(l_correlation_id),
       p_status_cd         => MI_Request_Api.STATUS_DONE
    );
    assert_True(MI_ResultCtx.is_Success(l_result), 'cannot create incoming fixture: ' || l_result.result_info);
    l_parent_req_id := MI_ResultCtx.result_Number(l_result, 'req_id');
+   assert_True(l_result.parameters('correlation_id') = l_correlation_id, 'returned correlation_id differs');
+
+   SELECT COUNT(*)
+     INTO l_count
+     FROM MI_REQ
+    WHERE REQ_ID = l_parent_req_id
+      AND ORIGINAL_REQ_UUID = l_original_uuid
+      AND MESSAGE_UUID = l_message_uuid
+      AND CORRELATION_ID = l_correlation_id;
+   assert_True(l_count = 1, 'request UUIDs were not normalized');
 
    INSERT INTO MI_0054 (EXTERNAL_UUID, REQ_ID, SIG_TYPE_ID, SIG_ID, SIG_DT, PAYLOAD, MESSAGE_UUID)
-   VALUES (MI_Utils.uuid_V7(), l_parent_req_id, c_sig_type, UPPER(l_parent_sig_id), SYSTIMESTAMP,
-           l_payload, l_message_uuid);
+   VALUES (UPPER(l_parent_sig_id), l_parent_req_id, UPPER(c_sig_type), UPPER(l_parent_sig_id), SYSTIMESTAMP,
+           l_payload, UPPER(l_message_uuid));
+
+   UPDATE MI_0054 SET SIG_PARENT_ID = UPPER(l_other_sig_id) WHERE REQ_ID = l_parent_req_id;
+
+   SELECT COUNT(*)
+     INTO l_count
+     FROM MI_0054
+    WHERE REQ_ID = l_parent_req_id
+      AND EXTERNAL_UUID = l_parent_sig_id
+      AND SIG_ID = l_parent_sig_id
+      AND SIG_TYPE_ID = c_sig_type
+      AND SIG_PARENT_ID = l_other_sig_id
+      AND MESSAGE_UUID = l_message_uuid;
+   assert_True(l_count = 1, 'direct DML did not normalize signal UUIDs');
 
    assert_Duplicate(l_original_uuid, MI_Utils.uuid_V7, 'original_req_uuid');
    assert_Duplicate(MI_Utils.uuid_V7, l_parent_sig_id, 'sig_Id');
 
    l_result := MI_Request_Api.create_Request(
-      p_inf_id    => 56,
-      p_status_cd => MI_Request_Api.STATUS_NEW
+      p_inf_id            => 56,
+      p_original_req_uuid => l_original_uuid,
+      p_status_cd         => MI_Request_Api.STATUS_NEW
    );
-   assert_True(MI_ResultCtx.is_Success(l_result), 'cannot create non-54 fixture: ' || l_result.result_info);
+   assert_True(MI_ResultCtx.is_Success(l_result), 'requestId is allowed for another INF_ID: ' || l_result.result_info);
    l_other_req_id := MI_ResultCtx.result_Number(l_result, 'req_id');
 
    INSERT INTO MI_0054 (EXTERNAL_UUID, REQ_ID, SIG_TYPE_ID, SIG_ID, SIG_DT, PAYLOAD)
@@ -114,8 +140,8 @@ BEGIN
    assert_Response_Rejected(MI_Utils.uuid_V7, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
    assert_Response_Rejected(l_other_sig_id, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
 
-   -- This reaches the duplicate response check only after finding the uppercase parent.
-   assert_Response_Rejected(l_parent_sig_id, 'MI_0056_DUPLICATE_SIGNAL');
+   -- This reaches the duplicate response check only after resolving the uppercase input.
+   assert_Response_Rejected(UPPER(l_parent_sig_id), 'MI_0056_DUPLICATE_SIGNAL');
 
    ROLLBACK TO mi_0054_smoke;
 

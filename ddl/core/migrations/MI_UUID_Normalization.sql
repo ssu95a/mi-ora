@@ -1,0 +1,182 @@
+-- Запускать под владельцем таблиц MI, в отдельной сессии SQL*Plus.
+-- На время миграции и последующей установки пакетов остановить обработчики MI.
+-- При конфликте уникальности обновление данных откатывается. Разрешить конфликт
+-- в данных и повторить скрипт. DDL Oracle фиксируется отдельно.
+WHENEVER OSERROR EXIT FAILURE ROLLBACK
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+
+ALTER SESSION SET NLS_COMP = BINARY;
+
+@@../triggers/MI_UUID_Normalization.sql
+
+DECLARE
+   l_valid_count PLS_INTEGER;
+BEGIN
+   SELECT COUNT(*)
+     INTO l_valid_count
+     FROM USER_OBJECTS
+    WHERE OBJECT_TYPE = 'TRIGGER'
+      AND STATUS = 'VALID'
+      AND OBJECT_NAME IN (
+         'T_BIU_MI_REQ__UUID', 'T_BIU_MI_RSP__UUID', 'T_BIU_MI_LOG__UUID',
+         'T_BIU_MI_0007__UUID', 'T_BIU_MI_0054__UUID', 'T_BIU_MI_0202__UUID',
+         'T_BIU_MI_0600__UUID'
+      );
+
+   IF l_valid_count <> 7 THEN
+      RAISE_APPLICATION_ERROR(-20990, 'MI UUID normalization triggers failed to compile');
+   END IF;
+END;
+/
+
+UPDATE MI_REQ
+   SET EXTERNAL_UUID     = LOWER(TRIM(EXTERNAL_UUID)),
+       ORIGINAL_REQ_UUID = LOWER(TRIM(ORIGINAL_REQ_UUID)),
+       MESSAGE_UUID      = LOWER(TRIM(MESSAGE_UUID)),
+       CORRELATION_ID    = LOWER(TRIM(CORRELATION_ID))
+ WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(ORIGINAL_REQ_UUID, CAST(LOWER(TRIM(ORIGINAL_REQ_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(CORRELATION_ID, CAST(LOWER(TRIM(CORRELATION_ID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_RSP
+   SET RSP_UUID = LOWER(TRIM(RSP_UUID))
+ WHERE DECODE(RSP_UUID, CAST(LOWER(TRIM(RSP_UUID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_LOG
+   SET CORRELATION_ID = LOWER(TRIM(CORRELATION_ID))
+ WHERE DECODE(CORRELATION_ID, CAST(LOWER(TRIM(CORRELATION_ID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_0007
+   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
+       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
+ WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_0054
+   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
+       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID)),
+       SIG_ID        = LOWER(TRIM(SIG_ID)),
+       SIG_PARENT_ID = LOWER(TRIM(SIG_PARENT_ID)),
+       SIG_TYPE_ID   = LOWER(TRIM(SIG_TYPE_ID))
+ WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_ID, CAST(LOWER(TRIM(SIG_ID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_PARENT_ID, CAST(LOWER(TRIM(SIG_PARENT_ID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_TYPE_ID, CAST(LOWER(TRIM(SIG_TYPE_ID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_0202
+   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
+       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
+ WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+
+UPDATE MI_0600
+   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
+       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
+ WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+
+DECLARE
+   l_duplicate_index VARCHAR2(30);
+BEGIN
+   -- Проверяем уникальность и на схемах, где старые индексы ещё не ставили.
+   SELECT MAX(INDEX_NAME)
+     INTO l_duplicate_index
+     FROM (
+        SELECT 'U_MI_0054__SIG_ID' AS INDEX_NAME
+          FROM MI_0054
+         GROUP BY SIG_ID
+        HAVING COUNT(*) > 1
+
+        UNION ALL
+
+        SELECT 'U_MI_REQ__0054_ORIGINAL'
+          FROM MI_REQ
+         WHERE INF_ID = 54
+           AND ORIGINAL_REQ_UUID IS NOT NULL
+         GROUP BY ORIGINAL_REQ_UUID
+        HAVING COUNT(*) > 1
+
+        UNION ALL
+
+        SELECT 'U_MI_REQ__0600_DELIVERY'
+          FROM MI_REQ
+         WHERE INF_ID IN (602, 604, 612)
+           AND COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) IS NOT NULL
+         GROUP BY INF_ID, COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID)
+        HAVING COUNT(*) > 1
+     );
+
+   IF l_duplicate_index IS NOT NULL THEN
+      RAISE_APPLICATION_ERROR(-20990, 'Duplicate normalized UUID keys for ' || l_duplicate_index);
+   END IF;
+END;
+/
+
+COMMIT;
+
+DECLARE
+   PROCEDURE replace_Uuid_Index(
+      p_name       IN VARCHAR2,
+      p_definition IN VARCHAR2
+   )
+   IS
+      l_new_name   CONSTANT VARCHAR2(30) := p_name || '_N';
+      l_old_count  PLS_INTEGER;
+      l_new_count  PLS_INTEGER;
+      l_expression VARCHAR2(32767);
+   BEGIN
+      SELECT COUNT(*)
+        INTO l_old_count
+        FROM USER_INDEXES
+       WHERE INDEX_NAME = p_name;
+
+      IF l_old_count > 0 THEN
+         BEGIN
+            SELECT COLUMN_EXPRESSION
+              INTO l_expression
+              FROM USER_IND_EXPRESSIONS
+             WHERE INDEX_NAME = p_name AND COLUMN_POSITION = 1;
+         EXCEPTION
+            WHEN NO_DATA_FOUND THEN
+               NULL;
+         END;
+
+         IF NVL(INSTR(UPPER(l_expression), 'LOWER('), 0) = 0 THEN
+            RETURN;
+         END IF;
+      END IF;
+
+      SELECT COUNT(*)
+        INTO l_new_count
+        FROM USER_INDEXES
+       WHERE INDEX_NAME = l_new_name;
+
+      -- После прерванного запуска используем уже построенный индекс.
+      IF l_new_count = 0 THEN
+         EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX ' || l_new_name || ' ON ' || p_definition || ' TABLESPACE INDEXES';
+      END IF;
+
+      IF l_old_count > 0 THEN
+         EXECUTE IMMEDIATE 'DROP INDEX ' || p_name;
+      END IF;
+
+      EXECUTE IMMEDIATE 'ALTER INDEX ' || l_new_name || ' RENAME TO ' || p_name;
+   END replace_Uuid_Index;
+BEGIN
+   replace_Uuid_Index('U_MI_0054__SIG_ID', 'MI_0054 (SIG_ID)');
+   replace_Uuid_Index(
+      'U_MI_REQ__0054_ORIGINAL',
+      'MI_REQ (CASE WHEN INF_ID = 54 THEN ORIGINAL_REQ_UUID END)'
+   );
+   replace_Uuid_Index(
+      'U_MI_REQ__0600_DELIVERY',
+      'MI_REQ (
+         CASE WHEN INF_ID IN (602, 604, 612) THEN COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) END,
+         CASE WHEN INF_ID IN (602, 604, 612)
+               AND COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) IS NOT NULL THEN INF_ID END
+      )'
+   );
+END;
+/

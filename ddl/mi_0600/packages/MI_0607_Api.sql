@@ -3,7 +3,7 @@ IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.2} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.3} {09.12.2026} Sulimoff$';
 
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
@@ -170,7 +170,7 @@ IS
         INTO l_request_count
         FROM MI_REQ r
        WHERE r.INF_ID = p_inf_id
-         AND LOWER(TRIM(r.ORIGINAL_REQ_UUID)) = p_original_req_uuid;
+         AND r.ORIGINAL_REQ_UUID = p_original_req_uuid;
 
       RETURN l_request_count > 0;
       
@@ -353,9 +353,9 @@ IS
 
       END IF;
 
-      l_message_uuid      := TRIM(p_message_uuid);
+      l_message_uuid      := LOWER(TRIM(p_message_uuid));
       l_original_req_uuid := LOWER(TRIM(p_original_req_uuid));
-      l_input_correlation := TRIM(p_correlation_id);
+      l_input_correlation := LOWER(TRIM(p_correlation_id));
       l_task_id           := TRIM(p_task_id);
       l_doc_type          := UPPER(TRIM(p_doc_type));
       l_file_name         := TRIM(p_file_name);

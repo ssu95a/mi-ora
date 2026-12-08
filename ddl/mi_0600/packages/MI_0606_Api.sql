@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.4} {09.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -786,7 +786,7 @@ IS
              p_correlation_id
         FROM MI_REQ
        WHERE INF_ID = cInfId
-         AND EXTERNAL_UUID = TRIM(p_request_uuid)
+         AND EXTERNAL_UUID = LOWER(TRIM(p_request_uuid))
          FOR UPDATE;
 
       SELECT ITM_ID,
@@ -800,7 +800,7 @@ IS
          FOR UPDATE;
 
       IF p_doc_key IS NOT NULL
-         AND LOWER(TRIM(l_item_uuid)) <> LOWER(TRIM(p_doc_key))
+         AND l_item_uuid <> LOWER(TRIM(p_doc_key))
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_DOC_KEY_MISMATCH',
@@ -836,7 +836,7 @@ IS
         JOIN MI_REQ r
           ON r.REQ_ID = i.REQ_ID
        WHERE r.INF_ID = cInfId
-         AND LOWER(TRIM(i.EXTERNAL_UUID)) = LOWER(TRIM(p_doc_key));
+         AND i.EXTERNAL_UUID = LOWER(TRIM(p_doc_key));
 
       SELECT STATUS_CD,
              CORRELATION_ID
@@ -855,7 +855,7 @@ IS
         FROM MI_0600
        WHERE ITM_ID = p_itm_id
          AND REQ_ID = p_req_id
-         AND LOWER(TRIM(EXTERNAL_UUID)) = LOWER(TRIM(p_doc_key))
+         AND EXTERNAL_UUID = LOWER(TRIM(p_doc_key))
          FOR UPDATE;
          
    END lock_By_Doc_Key;
@@ -892,7 +892,7 @@ IS
             );
          END IF;
 
-         IF TRIM(p_current_msg) = TRIM(p_message_uuid) THEN
+         IF p_current_msg = LOWER(TRIM(p_message_uuid)) THEN
             p_ret_code := RET_ALREADY_APPLIED;
             p_ret_info := 'Terminal result already applied';
 
@@ -929,7 +929,7 @@ IS
              ERROR_CODE   = p_error_code,
              CRES_INFO    = p_info,
              TRES_TIME    = p_response_time,
-             MESSAGE_UUID = TRIM(p_message_uuid)
+             MESSAGE_UUID = LOWER(TRIM(p_message_uuid))
        WHERE 
              ITM_ID = p_itm_id
          AND MESSAGE_UUID IS NULL;
@@ -1564,7 +1564,7 @@ IS
 
       l_file_name := TRIM(p_source.file_name);
       l_task_id   := TRIM(p_source.task_id);
-      l_doc_key   := TRIM(p_source.doc_key);
+      l_doc_key   := LOWER(TRIM(p_source.doc_key));
 
       IF l_file_name IS NULL THEN
          p_ret_code := RET_FAIL;
@@ -1670,7 +1670,7 @@ IS
 
       /*
          DOCKEY является business identity SEND_DOCUMENT.
-         Поэтому MI_0600.EXTERNAL_UUID = DOCKEY.
+         В MI_0600.EXTERNAL_UUID хранится нормализованное значение DOCKEY.
       */
       INSERT INTO MI_0600 (
          EXTERNAL_UUID,

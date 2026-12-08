@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Request_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.5} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.6} {09.12.2026} Sulimoff$';
 
 
    SUBTYPE Status_t IS PLS_INTEGER RANGE -1 .. 3;
@@ -313,7 +313,7 @@ IS
         INTO l_dummy
         FROM MI_REQ r
        WHERE r.INF_ID = p_inf_id
-         AND LOWER(TRIM(r.ORIGINAL_REQ_UUID)) = LOWER(TRIM(p_original_req_uuid))
+         AND r.ORIGINAL_REQ_UUID = LOWER(TRIM(p_original_req_uuid))
          AND ROWNUM = 1;
 
       RETURN TRUE;
@@ -593,7 +593,7 @@ IS
 
 
       l_external_uuid  := MI_Utils.uuid_V7;
-      l_correlation_id := NVL(p_correlation_id, MI_Utils.uuid_V7);
+      l_correlation_id := NVL(LOWER(TRIM(p_correlation_id)), MI_Utils.uuid_V7);
 
       l_log.context(
          p_inf_id         => p_inf_id,
@@ -626,9 +626,9 @@ IS
          l_external_uuid,
          l_correlation_id,
 
-         p_original_req_uuid,
+         LOWER(TRIM(p_original_req_uuid)),
          p_ctaxreq_id,
-         p_message_uuid,
+         LOWER(TRIM(p_message_uuid)),
 
          p_status_cd,
 
@@ -1215,7 +1215,7 @@ IS
                 l_current_message_uuid,
                 l_correlation_id
            FROM MI_REQ
-          WHERE EXTERNAL_UUID = TRIM(p_external_uuid)
+          WHERE EXTERNAL_UUID = LOWER(TRIM(p_external_uuid))
             FOR UPDATE;
 
       EXCEPTION
@@ -1241,7 +1241,7 @@ IS
 
 
       IF l_status_cd = STATUS_ERROR THEN
-         IF TRIM(l_current_message_uuid) = TRIM(p_message_uuid) THEN
+         IF l_current_message_uuid = LOWER(TRIM(p_message_uuid)) THEN
             MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
             l_log.info(
@@ -1312,7 +1312,7 @@ IS
              RESULT_INFO  = p_error_info,
              NOTE         = p_error_details,
              RESULT_TIME  = p_occurred_at,
-             MESSAGE_UUID = TRIM(p_message_uuid)
+             MESSAGE_UUID = LOWER(TRIM(p_message_uuid))
        WHERE REQ_ID = l_req_id
          AND STATUS_CD = STATUS_SENT;
 

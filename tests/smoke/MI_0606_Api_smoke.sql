@@ -106,7 +106,7 @@ DECLARE
       MI_0606_Api.apply_Document_Submitted(
          p_request_uuid  => l_request_uuid,
          p_message_uuid  => l_message_uuid,
-         p_doc_key       => LOWER(l_mixed_doc_key),
+         p_doc_key       => l_mixed_doc_key,
          p_status        => 'SUCCESS',
          p_response_time => SYSTIMESTAMP,
          p_req_id        => l_req_id,
@@ -116,7 +116,7 @@ DECLARE
       );
       assert_True(
          l_ret_code = MI_0606_Api.RET_OK AND l_req_id = l_fixture_req_id AND l_itm_id = l_fixture_itm_id,
-         'DOCUMENT_SUBMITTED did not accept lowercase docKey: ' || l_ret_info
+         'DOCUMENT_SUBMITTED did not accept mixed-case docKey: ' || l_ret_info
       );
 
       ROLLBACK TO mi_0606_doc_key_smoke;

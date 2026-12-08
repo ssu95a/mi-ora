@@ -10,6 +10,7 @@ PROMPT ============================================================
    source under packages, types, views and triggers is listed here.
 
    Table DDL is intentionally outside this deployment unit.
+   Apply ddl/core/migrations/MI_UUID_Normalization.sql before this manifest.
    Apply ddl/mi_0600/migrations/MI_0600_Incoming_Handoff.sql first.
 */
 
@@ -130,6 +131,8 @@ SHOW ERRORS VIEW V_MI_0600_INCOMING_READY
 PROMPT ------------------------------------------------------------
 PROMPT Triggers
 PROMPT ------------------------------------------------------------
+
+@ddl/core/triggers/MI_UUID_Normalization.sql
 
 @ddl/mi_0600/triggers/T_AU_MI_REQ__0600_SENT.sql
 SHOW ERRORS TRIGGER T_AU_MI_REQ__0600_SENT
