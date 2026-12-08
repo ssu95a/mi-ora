@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Request_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.4} {08.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.5} {09.12.2026} Sulimoff$';
 
 
    SUBTYPE Status_t IS PLS_INTEGER RANGE -1 .. 3;
@@ -312,8 +312,9 @@ IS
       SELECT 1
         INTO l_dummy
         FROM MI_REQ r
-       WHERE 
-             r.inf_Id = p_inf_Id AND r.ORIGINAL_REQ_UUID = p_original_req_uuid;
+       WHERE r.INF_ID = p_inf_id
+         AND LOWER(TRIM(r.ORIGINAL_REQ_UUID)) = LOWER(TRIM(p_original_req_uuid))
+         AND ROWNUM = 1;
 
       RETURN TRUE;
 

@@ -95,6 +95,10 @@ PROMPT ------------------------------------------------------------
 SHOW ERRORS PACKAGE MI_0202_Api
 SHOW ERRORS PACKAGE BODY MI_0202_Api
 
+@ddl/mi_0054/packages/mi_0054_api.sql
+SHOW ERRORS PACKAGE MI_0054_Api
+SHOW ERRORS PACKAGE BODY MI_0054_Api
+
 @ddl/mi_0600/packages/MI_0600_Api.sql
 SHOW ERRORS PACKAGE MI_0600_Api
 SHOW ERRORS PACKAGE BODY MI_0600_Api

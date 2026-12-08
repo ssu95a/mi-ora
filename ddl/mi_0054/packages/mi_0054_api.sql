@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.0} {08.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -28,7 +28,10 @@ create or replace package mi_0054_api is
       p_ret_info         OUT VARCHAR2
    );
    
-   /* Ответ на ранее полученный сигнал */
+   /*
+      Регистрирует ответ 56 в статусе NEW. p_req_id возвращается при RET_OK (0).
+      После COMMIT вызывающая сторона передаёт этот ID в MI_Mbus.send_Request.
+   */
    PROCEDURE apply_Signal_Response (
 
       p_sig_Parent_Id  IN MI_0054.SIG_PARENT_ID %TYPE,
@@ -39,6 +42,7 @@ create or replace package mi_0054_api is
    
       p_sig_payload    IN MI_0054.PAYLOAD%TYPE, 
 
+      p_req_id         OUT MI_REQ.REQ_ID%TYPE,
       p_ret_code       OUT NUMBER,
       p_ret_info       OUT VARCHAR2
    );
@@ -86,11 +90,49 @@ create or replace package body mi_0054_api is
    END raise_Technical_Error;
 
 
+   /* */
+   PROCEDURE create_Savepoint (
+      p_name OUT DCL.T_Name
+   )
+   IS
+   BEGIN
+      DCL.SavePoint(p_name);
+
+      IF p_name IS NULL THEN
+         raise_Technical_Error(
+            p_code => 'MI_0054_SAVEPOINT_UNAVAILABLE',
+            p_info => 'DCL did not create the signal savepoint'
+         );
+      END IF;
+   END create_Savepoint;
+
+
+   /* p_sig_id передаётся в нормализованном виде. */
+   FUNCTION exists_Signal (
+      p_sig_id IN MI_0054.SIG_ID%TYPE
+   )
+      RETURN BOOLEAN
+   IS
+      l_dummy PLS_INTEGER;
+   BEGIN
+      SELECT 1
+        INTO l_dummy
+        FROM MI_0054
+       WHERE LOWER(TRIM(SIG_ID)) = p_sig_id
+         AND ROWNUM = 1;
+
+      RETURN TRUE;
+   EXCEPTION
+      WHEN NO_DATA_FOUND THEN
+         RETURN FALSE;
+   END exists_Signal;
+
+
    /* Записывает результат обработки сигнала */
    PROCEDURE set_Item_Result (
-      p_itm_id      IN MI_0600.ITM_ID%TYPE,
-      p_ires_code   IN MI_0600.IRES_CODE%TYPE,
-      p_error_code  IN MI_0600.ERROR_CODE%TYPE,
+      p_itm_id      IN MI_0054.ITM_ID%TYPE,
+      p_ires_code   IN MI_0054.IRES_CODE%TYPE,
+      p_error_code  IN MI_0054.ERROR_CODE%TYPE,
       p_info        IN CLOB
    )
    IS
@@ -134,9 +176,10 @@ create or replace package body mi_0054_api is
       p_ret_info         OUT VARCHAR2
    )
    IS
-      l_message_uuid        MI_REQ.MESSAGE_UUID%TYPE;
-      l_original_req_uuid   MI_REQ.ORIGINAL_REQ_UUID%TYPE;
-      l_input_correlation   MI_REQ.CORRELATION_ID%TYPE;
+      l_message_uuid        VARCHAR2(32767);
+      l_original_req_uuid   VARCHAR2(32767);
+      l_input_correlation   VARCHAR2(32767);
+      l_sig_id              MI_0054.SIG_ID%TYPE;
 
       l_request_Result      MI_ResultCtx.exec_Result_t;
 
@@ -192,7 +235,7 @@ create or replace package body mi_0054_api is
       /* */
       PROCEDURE prepare_Failure_Return (
          p_ret_code_value  IN PLS_INTEGER,
-         p_error_code      IN MI_0600.ERROR_CODE%TYPE,
+         p_error_code      IN MI_0054.ERROR_CODE%TYPE,
          p_info            IN VARCHAR2,
          p_log_message     IN VARCHAR2,
          p_action_code     IN VARCHAR2,
@@ -200,10 +243,7 @@ create or replace package body mi_0054_api is
          p_location        IN VARCHAR2
       )
       IS
-         l_result_error_code MI_0600.ERROR_CODE%TYPE := p_error_code;
-         l_diagnostics       VARCHAR2(32767) := 'layer=' || p_error_layer || '; location=' || p_location || '; ';
-         l_result_prefix     VARCHAR2(32767);
-         l_result_info       VARCHAR2(32767);
+         l_result_info CLOB;
       BEGIN
          
          IF NOT MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log )
@@ -214,27 +254,27 @@ create or replace package body mi_0054_api is
             );
          END IF;
 
-         l_result_info := l_result_prefix || l_diagnostics || p_info;
+         l_result_info := TO_CLOB('layer=' || p_error_layer || '; location=' || p_location || '; ') || p_info;
 
          set_Item_Result (
             p_itm_id     => l_itm_id,
             p_ires_code  => MI_Item_Result_Api.RESPONSE_FAIL,
-            p_error_code => l_result_error_code,
-            p_info       => TO_CLOB(l_result_info)
+            p_error_code => p_error_code,
+            p_info       => l_result_info
          );
 
          p_ret_code     := p_ret_code_value;
-         p_ret_info     := SUBSTR(l_result_info, 1, 4000);
+         p_ret_info     := DBMS_LOB.SUBSTR(l_result_info, 4000, 1);
 
          l_log.warn (
             p_message_text => p_log_message,
             p_action_code  => p_action_code,
-            p_details_text => TO_CLOB(SUBSTR(l_diagnostics || l_result_prefix || p_info, 1, 4000))
+            p_details_text => l_result_info
          );
 
          l_log.exit_f(
             p_function_name => 'apply_Signal_Received',
-            p_message_text  => l_result_error_code
+            p_message_text  => p_error_code
          );
          
       END prepare_Failure_Return;      
@@ -266,7 +306,7 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error (
             p_code => 'MI_0054_INVALID_MESSAGE_UUID',
-            p_info => 'DOCUMENT_RECEIVED.message_uuid must be a valid UUID'
+            p_info => 'SIGNAL_RECEIVED.message_uuid must be a valid UUID'
          );
       END IF;
 
@@ -274,7 +314,7 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error (
             p_code => 'MI_0054_INVALID_ORIGINAL_UUID',
-            p_info => 'DOCUMENT_RECEIVED.original_request_uuid must be a valid UUID'
+            p_info => 'SIGNAL_RECEIVED.original_request_uuid must be a valid UUID'
          );
       END IF;
 
@@ -282,7 +322,7 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error (
             p_code => 'MI_0054_INVALID_CORRELATION_UUID',
-            p_info => 'DOCUMENT_RECEIVED.correlation_id must be a valid UUID'
+            p_info => 'SIGNAL_RECEIVED.correlation_id must be a valid UUID'
          );
       END IF;
 
@@ -290,7 +330,7 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error(
             p_code => 'MI_0054_INVALID_SIG_TYPE_ID',
-            p_info => 'DOCUMENT_RECEIVED.sigType_ID must be a valid UUID'
+            p_info => 'SIGNAL_RECEIVED.sigType_ID must be a valid UUID'
          );
       END IF;
 
@@ -298,22 +338,23 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error(
             p_code => 'MI_0054_INVALID_SIG_ID',
-            p_info => 'DOCUMENT_RECEIVED.sig_ID must be a valid UUID'
+            p_info => 'SIGNAL_RECEIVED.sig_ID must be a valid UUID'
          );
       END IF;
 
+      l_sig_id := LOWER(TRIM(p_sig_Id));
 
       IF p_sig_Dt IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0054_SIG_DT_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.sig_Dt must not be NULL'
+            p_info => 'SIGNAL_RECEIVED.sig_Dt must not be NULL'
          );
       END IF;
 
       IF p_sig_payload IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0054_PAYLOAD_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.payload must not be empty'
+            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
          );
       END IF;
 
@@ -322,7 +363,7 @@ create or replace package body mi_0054_api is
       IF l_payload_Size = 0 THEN
          raise_Technical_Error(
             p_code => 'MI_0054_FILE_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.payload must not be empty'
+            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
          );
       END IF;
 
@@ -333,19 +374,13 @@ create or replace package body mi_0054_api is
          
       END IF;   
       
-      DECLARE
-         l_dummy PLS_INTEGER;
-      BEGIN
-         SELECT 1 INTO l_dummy FROM MI_0054  WHERE  sig_Id = p_sig_id;
-         prepare_Duplicate_Return( 'SIG_ID' );
+      IF exists_Signal(l_sig_id) THEN
+         prepare_Duplicate_Return('SIG_ID');
          RETURN;
-      EXCEPTION
-         WHEN no_data_found THEN
-              NULL;         
-      END;
+      END IF;
       
       -- запись
-      DCL.SavePoint( l_own_savePoint );
+      create_Savepoint(l_own_savepoint);
 
       -- 1. MI_REQ: durable integration journal header.
       l_request_Result :=
@@ -367,6 +402,18 @@ create or replace package body mi_0054_api is
             
          l_xxi_savePoint := NULL;
 
+         IF NOT l_rollback_ok THEN
+            raise_Technical_Error(
+               p_code => 'MI_0054_ROLLBACK_FAILED',
+               p_info => 'Не удалось откатить регистрацию сигнала после ошибки MI_REQ'
+            );
+         END IF;
+
+         IF MI_Request_Api.exists_Original_Request(cInf54, l_original_req_uuid) THEN
+            prepare_Duplicate_Return('ORIGIN');
+            RETURN;
+         END IF;
+
          MI_ResultCtx.raise_Error (
             MI_ResultCtx.wrap_Exception(
                p_cause => l_request_Result,
@@ -382,7 +429,7 @@ create or replace package body mi_0054_api is
 
       IF l_req_id IS NULL THEN
          raise_Technical_Error(
-            p_code => 'MI_0607_REQUEST_ID_MISSING',
+            p_code => 'MI_0054_REQUEST_ID_MISSING',
             p_info => 'MI_Request_Api.create_Request returned NULL req_id'
          );
       END IF;
@@ -409,8 +456,8 @@ create or replace package body mi_0054_api is
          l_item_uuid,
          l_req_id,
 
-         p_sig_Type_Id,
-         p_sig_Id,
+         LOWER(TRIM(p_sig_Type_Id)),
+         l_sig_id,
          p_sig_Dt,
          
          p_sig_payload,
@@ -438,18 +485,18 @@ create or replace package body mi_0054_api is
       -- Далее идет вызов бизнес-модуля
       -- работа идет в своей SP и не влияет на наши сохраненные данные
       -- Business failure must not remove MI_REQ / MI_0054 rec.
-      DCL.SavePoint( l_xxi_savePoint );
+      create_Savepoint(l_xxi_savepoint);
 
       -- 3. Business module: регистрация сигнала
       l_sig_Err := NULL;
       l_sig_Ret := afd_Pkg.parse_Sig_File( p_cMessage => l_sig_Err, p_cJson => p_sig_payload );
 
-      IF l_sig_Ret NOT IN ( 0, -1 ) THEN
+      IF l_sig_Ret IS NULL OR l_sig_Ret NOT IN (0, -1) THEN
       
          prepare_Failure_Return  (
             p_ret_code_value => RET_FAIL,
             p_error_code     => 'XXI_PARSE_SIG_CONTRACT_ERROR',
-            p_info           => 'afd_Pkg.parse_Sig_File failed: нарушение контракта кода возврата. Ожидается 0, -1, вернулось ' || l_sig_Ret,
+            p_info           => 'afd_Pkg.parse_Sig_File: ожидается 0 или -1, получено ' || NVL(TO_CHAR(l_sig_Ret), '<NULL>'),
             p_log_message    => 'afd_Pkg.parse_Sig_File rejected RETURN CONTRACT_ERROR',
             p_action_code    => 'parse_Sig_File',
             p_error_layer    => 'XXI',
@@ -466,7 +513,7 @@ create or replace package body mi_0054_api is
             p_ret_code_value => RET_FAIL,
             p_error_code     => 'XXI_PARSE_SIG_FAILED',
             p_info           => nvl( l_sig_Err, 'afd_Pkg.parse_Sig_File вернула -1. Сообщение об ошибке пустое' ),
-            p_log_message    => 'afd_Pkg.parse_Sig_File rejected RETURN -1. Err: ' || l_sig_Err,
+            p_log_message    => 'afd_Pkg.parse_Sig_File rejected RETURN -1',
             p_action_code    => 'parse_Sig_File',
             p_error_layer    => 'XXI',
             p_location       => 'afd_Pkg.parse_Sig_File'
@@ -499,6 +546,21 @@ create or replace package body mi_0054_api is
       );
 
    EXCEPTION
+      WHEN DUP_VAL_ON_INDEX THEN
+         IF NOT MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log) THEN
+            raise_Technical_Error(
+               p_code => 'MI_0054_ROLLBACK_FAILED',
+               p_info => 'Не удалось откатить регистрацию сигнала после конфликта уникальности'
+            );
+         END IF;
+
+         IF MI_Request_Api.exists_Original_Request(cInf54, l_original_req_uuid) THEN
+            prepare_Duplicate_Return('ORIGIN');
+         ELSIF exists_Signal(l_sig_id) THEN
+            prepare_Duplicate_Return('SIG_ID');
+         ELSE
+            RAISE;
+         END IF;
 
       WHEN OTHERS THEN
          DECLARE
@@ -535,6 +597,7 @@ create or replace package body mi_0054_api is
    
       p_sig_payload    IN MI_0054.PAYLOAD%TYPE, 
 
+      p_req_id         OUT MI_REQ.REQ_ID%TYPE,
       p_ret_code       OUT NUMBER,
       p_ret_info       OUT VARCHAR2
    )
@@ -548,6 +611,8 @@ create or replace package body mi_0054_api is
       l_item_uuid           MI_0054.EXTERNAL_UUID%TYPE;
       l_correlation_id      MI_REQ.CORRELATION_ID%TYPE;
       l_parent_Req_Id       MI_REQ.REQ_ID%TYPE;
+      l_sig_id              MI_0054.SIG_ID%TYPE;
+      l_sig_parent_id       MI_0054.SIG_PARENT_ID%TYPE;
 
       l_payload_Size        NUMERIC;
 
@@ -560,6 +625,7 @@ create or replace package body mi_0054_api is
       PROCEDURE prepare_Duplicate_Return
       IS
       BEGIN
+         p_req_id   := NULL;
          p_ret_code := RET_FAIL;
          p_ret_info := 'MI_0056_DUPLICATE_SIGNAL: apply_Signal_Response "sig_Id" already registered; sig_Id=' || p_sig_Id;
 
@@ -582,6 +648,7 @@ create or replace package body mi_0054_api is
       END prepare_Duplicate_Return;
      
    BEGIN 
+      p_req_id            := NULL;
       p_ret_code          := RET_FAIL;
       p_ret_info          := NULL;
 
@@ -598,7 +665,7 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error(
             p_code => 'MI_0056_INVALID_SIG_TYPE_ID',
-            p_info => 'DOCUMENT_RECEIVED.sigType_ID must be a valid UUID'
+            p_info => 'SIGNAL_RESPONSE.sigType_ID must be a valid UUID'
          );
       END IF;
 
@@ -606,21 +673,31 @@ create or replace package body mi_0054_api is
       THEN
          raise_Technical_Error(
             p_code => 'MI_0056_INVALID_SIG_ID',
-            p_info => 'DOCUMENT_RECEIVED.sig_ID must be a valid UUID'
+            p_info => 'SIGNAL_RESPONSE.sig_ID must be a valid UUID'
          );
       END IF;
+
+      IF TRIM(p_sig_Parent_Id) IS NOT NULL AND NOT MI_Utils.is_Uuid(p_sig_Parent_Id) THEN
+         raise_Technical_Error(
+            p_code => 'MI_0056_INVALID_SIG_PARENT_ID',
+            p_info => 'SIGNAL_RESPONSE.sig_Parent_Id must be a valid UUID'
+         );
+      END IF;
+
+      l_sig_id        := LOWER(TRIM(p_sig_Id));
+      l_sig_parent_id := LOWER(TRIM(p_sig_Parent_Id));
 
       IF p_sig_Dt IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0056_SIG_DT_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.sig_Dt must not be NULL'
+            p_info => 'SIGNAL_RESPONSE.sig_Dt must not be NULL'
          );
       END IF;
 
       IF p_sig_payload IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0056_PAYLOAD_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.payload must not be empty'
+            p_info => 'SIGNAL_RESPONSE.payload must not be empty'
          );
       END IF;
 
@@ -629,47 +706,41 @@ create or replace package body mi_0054_api is
       IF l_payload_Size = 0 THEN
          raise_Technical_Error(
             p_code => 'MI_0056_FILE_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.payload must not be empty'
+            p_info => 'SIGNAL_RESPONSE.payload must not be empty'
          );
       END IF;
       
-      DECLARE
-         l_dummy PLS_INTEGER;
-      BEGIN
-         SELECT 1 INTO l_dummy FROM MI_0054 WHERE sig_Id = p_sig_id;
-         prepare_Duplicate_Return( );
+      IF exists_Signal(l_sig_id) THEN
+         prepare_Duplicate_Return;
          RETURN;
-      EXCEPTION
-         WHEN no_data_found THEN
-              NULL;         
-      END;
+      END IF;
       
 
       BEGIN
       
-         SELECT r.correlation_id, r.req_Id
+         SELECT r.CORRELATION_ID, r.REQ_ID
            INTO l_correlation_id, l_parent_Req_Id
-           FROM MI_req r
-          WHERE r.req_id = (
-                SELECT i.req_Id FROM mi_0054 i WHERE i.sig_id = p_sig_Parent_Id
-          ); 
+           FROM MI_0054 i
+           JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
+          WHERE r.INF_ID = cInf54
+            AND LOWER(TRIM(i.SIG_ID)) = l_sig_parent_id;
           
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            -- если запрос не нашли, то ответ все равно отправляем !!!
-            l_log.warn( 'Не найден полученный запрос для сигнала ' || p_sig_Parent_Id );
+            -- Ответ можно зарегистрировать без найденного родительского запроса.
+            l_log.warn('Не найден полученный запрос для сигнала ' || l_sig_parent_id);
       END;      
       
       
       -- запись
-      DCL.SavePoint( l_own_savePoint );
+      create_Savepoint(l_own_savepoint);
 
       -- 1. MI_REQ: durable integration journal header.
       l_request_Result :=
          MI_Request_Api.create_Request (
             p_inf_id            => cInf56,
             p_correlation_id    => l_correlation_id,
-            p_status_cd         => MI_Request_Api.STATUS_DONE,
+            p_status_cd         => MI_Request_Api.STATUS_NEW,
             p_parent_req_id     => l_parent_Req_Id
          );
 
@@ -681,10 +752,17 @@ create or replace package body mi_0054_api is
                p_log  => l_log
             );
 
+         IF NOT l_rollback_ok THEN
+            raise_Technical_Error(
+               p_code => 'MI_0056_ROLLBACK_FAILED',
+               p_info => 'Не удалось откатить регистрацию ответа после ошибки MI_REQ'
+            );
+         END IF;
+
          MI_ResultCtx.raise_Error (
             MI_ResultCtx.wrap_Exception(
                p_cause => l_request_Result,
-               p_code  => 'MI_0054_REQUEST_HEADER_FAILED',
+                  p_code  => 'MI_0056_REQUEST_HEADER_FAILED',
                p_info  => 'Не удалось создать MI_REQ для apply_Signal_Response'
             )
          );
@@ -696,7 +774,7 @@ create or replace package body mi_0054_api is
 
       IF l_req_id IS NULL THEN
          raise_Technical_Error (
-            p_code => 'MI_0607_REQUEST_ID_MISSING',
+            p_code => 'MI_0056_REQUEST_ID_MISSING',
             p_info => 'MI_Request_Api.create_Request returned NULL req_id'
          );
       END IF;
@@ -720,9 +798,9 @@ create or replace package body mi_0054_api is
          l_item_uuid,
          l_req_id,
          
-         p_sig_Parent_Id,
-         p_sig_Type_Id,
-         p_sig_Id,
+         l_sig_parent_id,
+         LOWER(TRIM(p_sig_Type_Id)),
+         l_sig_id,
          p_sig_Dt,
          
          p_sig_payload
@@ -742,37 +820,9 @@ create or replace package body mi_0054_api is
          p_action_code  => 'create'
       );
 
+      p_req_id   := l_req_id;
       p_ret_code := RET_OK;
-      p_ret_info := 'SIGNAL_RESPONSE processed successfully';
-
-      l_log.info (
-         p_message_text => 'SIGNAL_RESPONSE processed',
-         p_action_code  => 'processed',
-         p_details_text => TO_CLOB( p_ret_info )
-      );
-
-      COMMIT;
-
-      -- зовем m-bus
-      DECLARE
-         l_result Mi_ResultCtx.exec_Result_t;
-      BEGIN
-      
-         Mi_Mbus.send_Request( p_req_id => l_req_id, p_result => l_result );
-         
-         IF Mi_ResultCtx.is_Failed(l_result) THEN
-      
-            MI_ResultCtx.raise_Error (
-               MI_ResultCtx.wrap_Exception(
-                  p_cause => l_result,
-                  p_code  => 'MI_0056_SEND_MBUS_FAILED',
-                  p_info  => 'Не удалось завершить отправку запроса через M-bus'
-               )
-            );
-         
-         END IF;
-         
-      END;
+      p_ret_info := 'SIGNAL_RESPONSE registered for sending';
 
       l_log.exit_f (
          p_function_name => 'apply_Signal_Response',
@@ -780,6 +830,19 @@ create or replace package body mi_0054_api is
       );
 
    EXCEPTION
+      WHEN DUP_VAL_ON_INDEX THEN
+         IF NOT MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log) THEN
+            raise_Technical_Error(
+               p_code => 'MI_0056_ROLLBACK_FAILED',
+               p_info => 'Не удалось откатить регистрацию ответа после конфликта уникальности'
+            );
+         END IF;
+
+         IF exists_Signal(l_sig_id) THEN
+            prepare_Duplicate_Return;
+         ELSE
+            RAISE;
+         END IF;
 
       WHEN OTHERS THEN
          DECLARE
@@ -792,7 +855,7 @@ create or replace package body mi_0054_api is
             );
 
             l_log.error (
-               p_message_text => 'apply_Signal_Received failed',
+               p_message_text => 'apply_Signal_Response failed',
                p_action_code  => 'process',
                p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace || CHR(10) || 'own_rollback=' || MI_Utils.to_Char(l_rollback_ok) )
             );
