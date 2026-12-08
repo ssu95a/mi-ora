@@ -33,19 +33,19 @@ CREATE TABLE MI_0054
    ERROR_CODE       VARCHAR2(100),
 
    CONSTRAINT CK_MI_0054__EXTERNAL_UUID
-      CHECK ( REGEXP_LIKE( EXTERNAL_UUID, '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$', 'c' ) ),
+      CHECK ( REGEXP_LIKE( EXTERNAL_UUID, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c' ) ),
 
    CONSTRAINT CK_MI_0054__MESSAGE_UUID
-      CHECK ( MESSAGE_UUID IS NULL OR REGEXP_LIKE( MESSAGE_UUID, '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$',  'c' )  ),
+      CHECK ( MESSAGE_UUID IS NULL OR REGEXP_LIKE( MESSAGE_UUID, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',  'c' )  ),
       
    CONSTRAINT CK_MI_0054__SIG_TYPE_ID
-      CHECK ( REGEXP_LIKE( SIG_TYPE_ID, '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$', 'c' ) ),
+      CHECK ( REGEXP_LIKE( SIG_TYPE_ID, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c' ) ),
 
    CONSTRAINT CK_MI_0054__SIG_ID
-      CHECK ( REGEXP_LIKE( SIG_ID, '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$', 'c' ) ),
+      CHECK ( REGEXP_LIKE( SIG_ID, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c' ) ),
 
    CONSTRAINT CK_MI_0054__SIG_PARENT_ID
-      CHECK ( SIG_PARENT_ID IS NULL OR REGEXP_LIKE( SIG_PARENT_ID, '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$', 'c' ) )
+      CHECK ( SIG_PARENT_ID IS NULL OR REGEXP_LIKE( SIG_PARENT_ID, '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', 'c' ) )
 )
 TABLESPACE USERS
 /

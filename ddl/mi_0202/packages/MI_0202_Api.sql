@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
    
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.0} {19.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.1} {09.12.2026} Sulimoff$';
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
    RET_OK   CONSTANT PLS_INTEGER :=  0;
@@ -1611,7 +1611,7 @@ IS
    BEGIN
       append_Text(p_target, '{');
       append_Number_Field(p_target, l_first, 'itm_id', p_item.ITM_ID);
-      append_String_Field(p_target, l_first, 'external_uuid', RTRIM(p_item.EXTERNAL_UUID));
+      append_String_Field(p_target, l_first, 'external_uuid', MI_Utils.normalyze_Uuid(p_item.EXTERNAL_UUID));
       append_Number_Field(p_target, l_first, 'req_id', p_item.REQ_ID);
       append_Number_Field(p_target, l_first, 'person_id', p_item.PERSON_ID);
       append_Number_Field(p_target, l_first, 'icusnum', p_item.ICUSNUM);
@@ -1628,7 +1628,7 @@ IS
       append_Number_Field(p_target, l_first, 'ires_code', p_item.IRES_CODE);
       append_Timestamp_Ltz_Field(p_target, l_first, 'tres_time', p_item.TRES_TIME);
       append_Clob_String_Field(p_target, l_first, 'cres_info', p_item.CRES_INFO);
-      append_String_Field(p_target, l_first, 'message_uuid', RTRIM(p_item.MESSAGE_UUID));
+      append_String_Field(p_target, l_first, 'message_uuid', MI_Utils.normalyze_Uuid(p_item.MESSAGE_UUID));
       append_String_Field(p_target, l_first, 'error_code', p_item.ERROR_CODE);
       append_Text(p_target, '}');
    END append_Item;

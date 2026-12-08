@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.3} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.4} {09.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -206,11 +206,11 @@ IS
       END IF;
 
       IF p_request_uuid IS NOT NULL THEN
-         l_result.parameters('request_uuid') := TRIM(p_request_uuid);
+         l_result.parameters('request_uuid') := MI_Utils.normalyze_Uuid(p_request_uuid);
       END IF;
 
       IF p_item_uuid IS NOT NULL THEN
-         l_result.parameters('item_uuid') := TRIM(p_item_uuid);
+         l_result.parameters('item_uuid') := MI_Utils.normalyze_Uuid(p_item_uuid);
       END IF;
 
       IF p_idempotent IS NOT NULL THEN
@@ -377,6 +377,8 @@ IS
       l_item_uuid          MI_0600.EXTERNAL_UUID%TYPE;
       l_correlation_id     MI_REQ.CORRELATION_ID%TYPE;
       l_status_cd          MI_REQ.STATUS_CD%TYPE;
+      l_original_req_uuid  VARCHAR2(32767);
+      l_message_uuid       VARCHAR2(32767);
       l_delivery_uuid      VARCHAR2(36);
 
       l_request_result     MI_ResultCtx.exec_Result_t;
@@ -504,7 +506,10 @@ IS
             );
       END IF;
 
-      IF p_original_req_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(p_original_req_uuid)
+      l_original_req_uuid := MI_Utils.normalyze_Uuid(p_original_req_uuid);
+      l_message_uuid      := MI_Utils.normalyze_Uuid(p_message_uuid);
+
+      IF l_original_req_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_original_req_uuid)
       THEN
          RETURN
             failure_Result(
@@ -513,7 +518,7 @@ IS
             );
       END IF;
 
-      IF p_message_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(p_message_uuid)
+      IF l_message_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_message_uuid)
       THEN
          RETURN
             failure_Result(
@@ -522,7 +527,7 @@ IS
             );
       END IF;
 
-      l_delivery_uuid := LOWER(COALESCE(TRIM(p_original_req_uuid), TRIM(p_message_uuid)));
+      l_delivery_uuid := COALESCE(l_original_req_uuid, l_message_uuid);
 
       IF p_icreate_type IS NULL OR p_icreate_type NOT IN (0, 1) THEN
          RETURN
@@ -584,9 +589,9 @@ IS
       l_request_result :=
          MI_Request_Api.create_Request(
             p_inf_id            => p_inf_id,
-            p_original_req_uuid => p_original_req_uuid,
+            p_original_req_uuid => l_original_req_uuid,
             p_ctaxreq_id        => p_ctaxreq_id,
-            p_message_uuid      => p_message_uuid,
+            p_message_uuid      => l_message_uuid,
             p_status_cd         => MI_Request_Api.STATUS_NEW
          );
 
@@ -893,7 +898,7 @@ IS
    
       g_log.enter_f(
          p_function_name => 'apply_Item_Result',
-         p_message_text  => 'item_uuid=' || TRIM(p_item_uuid)
+         p_message_text  => 'item_uuid=' || MI_Utils.normalyze_Uuid(p_item_uuid)
       );
 
       l_result :=

@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.2} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.3} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -265,9 +265,9 @@ create or replace package body mi_0054_api is
       p_ret_code          := RET_FAIL;
       p_ret_info          := NULL;
 
-      l_message_uuid      := LOWER(TRIM(p_message_uuid));
-      l_original_req_uuid := LOWER(TRIM(p_original_req_uuid));
-      l_input_correlation := LOWER(TRIM(p_correlation_id));
+      l_message_uuid      := MI_Utils.normalyze_Uuid(p_message_uuid);
+      l_original_req_uuid := MI_Utils.normalyze_Uuid(p_original_req_uuid);
+      l_input_correlation := MI_Utils.normalyze_Uuid(p_correlation_id);
 
       l_log.context (
          p_inf_id         => cInf54,
@@ -320,7 +320,7 @@ create or replace package body mi_0054_api is
          );
       END IF;
 
-      l_sig_id := LOWER(TRIM(p_sig_Id));
+      l_sig_id := MI_Utils.normalyze_Uuid(p_sig_Id);
 
       IF p_sig_Dt IS NULL THEN
          raise_Technical_Error(
@@ -425,7 +425,7 @@ create or replace package body mi_0054_api is
          l_item_uuid,
          l_req_id,
 
-         LOWER(TRIM(p_sig_Type_Id)),
+         MI_Utils.normalyze_Uuid(p_sig_Type_Id),
          l_sig_id,
          p_sig_Dt,
          
@@ -629,7 +629,7 @@ create or replace package body mi_0054_api is
          p_message_text  => 'sigType_Id=' || p_sig_Type_Id || ', sig_Id=' || p_sig_Id
       );
 
-      IF TRIM(p_sig_Parent_Id) IS NULL THEN
+      IF MI_Utils.normalyze_Uuid(p_sig_Parent_Id) IS NULL THEN
          p_ret_info := 'MI_0056_PARENT_SIGNAL_REQUIRED: sig_parent_id is required';
          l_log.warn(p_ret_info, 'parent_signal');
          RETURN;
@@ -658,8 +658,8 @@ create or replace package body mi_0054_api is
          );
       END IF;
 
-      l_sig_id        := LOWER(TRIM(p_sig_Id));
-      l_sig_parent_id := LOWER(TRIM(p_sig_Parent_Id));
+      l_sig_id        := MI_Utils.normalyze_Uuid(p_sig_Id);
+      l_sig_parent_id := MI_Utils.normalyze_Uuid(p_sig_Parent_Id);
 
       IF p_sig_Dt IS NULL THEN
          raise_Technical_Error(
@@ -763,7 +763,7 @@ create or replace package body mi_0054_api is
          l_req_id,
          
          l_sig_parent_id,
-         LOWER(TRIM(p_sig_Type_Id)),
+         MI_Utils.normalyze_Uuid(p_sig_Type_Id),
          l_sig_id,
          p_sig_Dt,
          

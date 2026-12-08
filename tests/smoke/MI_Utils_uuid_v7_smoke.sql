@@ -258,6 +258,8 @@ BEGIN
       'NULL must not be a UUID'
    );
 
+   assert_True(NOT MI_Utils.is_Uuid('   '), 'blank input must not be a UUID');
+
    assert_True(
       NOT MI_Utils.is_Uuid('not-a-uuid'),
       'invalid UUID was accepted'
@@ -307,7 +309,16 @@ BEGIN
 
 
    ---------------------------------------------------------------------------
-   DBMS_OUTPUT.put_line('6. UUID comparison in SQL and PL/SQL');
+   DBMS_OUTPUT.put_line('6. UUID normalization and comparison in SQL and PL/SQL');
+
+   SELECT COUNT(*)
+     INTO l_matches
+     FROM dual
+    WHERE MI_Utils.normalyze_Uuid(' ' || UPPER(c_uuid_first) || ' ') = c_uuid_first
+      AND MI_Utils.normalyze_Uuid(NULL) IS NULL
+      AND MI_Utils.normalyze_Uuid('   ') IS NULL;
+
+   assert_True(l_matches = 1, 'SQL UUID normalization must trim, lowercase and preserve NULL');
 
    SELECT COUNT(*)
      INTO l_matches

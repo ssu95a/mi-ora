@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.1} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.2} {09.12.2026} Sulimoff$';
 
    /*
       Регистрирует и публикует ZIP для 602/604/612 в транзакции caller.
@@ -74,7 +74,7 @@ IS
          MI_ResultCtx.raise_Error('MI_0600_INVALID_INCOMING_INF_ID', 'Expected INF_ID 602, 604 or 612');
       END IF;
 
-      IF COALESCE(TRIM(p_original_req_uuid), TRIM(p_message_uuid)) IS NULL THEN
+      IF COALESCE(MI_Utils.normalyze_Uuid(p_original_req_uuid), MI_Utils.normalyze_Uuid(p_message_uuid)) IS NULL THEN
          MI_ResultCtx.raise_Error('MI_0600_DELIVERY_UUID_REQUIRED', 'Delivery UUID is required');
       END IF;
 

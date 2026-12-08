@@ -3,7 +3,7 @@ IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.3} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.4} {09.12.2026} Sulimoff$';
 
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
@@ -125,7 +125,7 @@ IS
          Это технический ключ requestId входящего
          документа. Исходное имя документа хранится в MI_0600_F.
       */
-      RETURN CASE p_inf_id WHEN cInf608 THEN 'MI_0608_' ELSE 'MI_0607_' END || LOWER(TRIM(p_original_req_uuid));
+      RETURN CASE p_inf_id WHEN cInf608 THEN 'MI_0608_' ELSE 'MI_0607_' END || MI_Utils.normalyze_Uuid(p_original_req_uuid);
    END journal_Name;
 
 
@@ -353,9 +353,9 @@ IS
 
       END IF;
 
-      l_message_uuid      := LOWER(TRIM(p_message_uuid));
-      l_original_req_uuid := LOWER(TRIM(p_original_req_uuid));
-      l_input_correlation := LOWER(TRIM(p_correlation_id));
+      l_message_uuid      := MI_Utils.normalyze_Uuid(p_message_uuid);
+      l_original_req_uuid := MI_Utils.normalyze_Uuid(p_original_req_uuid);
+      l_input_correlation := MI_Utils.normalyze_Uuid(p_correlation_id);
       l_task_id           := TRIM(p_task_id);
       l_doc_type          := UPPER(TRIM(p_doc_type));
       l_file_name         := TRIM(p_file_name);

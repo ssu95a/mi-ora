@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_mbus
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {06.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {09.12.2026} Sulimoff$';
 
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
    RESULT_ALREADY_SENT        CONSTANT VARCHAR2(100) := 'ALREADY_SENT';
@@ -518,8 +518,8 @@ IS
          SELECT r.INF_ID,
                 i.WSP_ID,
                 r.STATUS_CD,
-                TRIM(r.CORRELATION_ID),
-                TRIM(r.EXTERNAL_UUID)
+                MI_Utils.normalyze_Uuid(r.CORRELATION_ID),
+                MI_Utils.normalyze_Uuid(r.EXTERNAL_UUID)
            INTO l_inf_id,
                 l_wsp_id,
                 l_status_cd,
@@ -759,12 +759,12 @@ IS
       BEGIN
          SELECT s.REQ_ID,
                 s.ITM_ID,
-                TRIM(s.RSP_UUID),
+                MI_Utils.normalyze_Uuid(s.RSP_UUID),
                 s.STATUS_CD,
                 r.INF_ID,
                 i.WSP_ID,
-                TRIM(r.CORRELATION_ID),
-                TRIM(r.ORIGINAL_REQ_UUID)
+                MI_Utils.normalyze_Uuid(r.CORRELATION_ID),
+                MI_Utils.normalyze_Uuid(r.ORIGINAL_REQ_UUID)
            INTO l_req_id,
                 l_itm_id,
                 l_rsp_uuid,

@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Request_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.6} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.7} {09.12.2026} Sulimoff$';
 
 
    SUBTYPE Status_t IS PLS_INTEGER RANGE -1 .. 3;
@@ -313,7 +313,7 @@ IS
         INTO l_dummy
         FROM MI_REQ r
        WHERE r.INF_ID = p_inf_id
-         AND r.ORIGINAL_REQ_UUID = LOWER(TRIM(p_original_req_uuid))
+         AND r.ORIGINAL_REQ_UUID = MI_Utils.normalyze_Uuid(p_original_req_uuid)
          AND ROWNUM = 1;
 
       RETURN TRUE;
@@ -593,7 +593,7 @@ IS
 
 
       l_external_uuid  := MI_Utils.uuid_V7;
-      l_correlation_id := NVL(LOWER(TRIM(p_correlation_id)), MI_Utils.uuid_V7);
+      l_correlation_id := NVL(MI_Utils.normalyze_Uuid(p_correlation_id), MI_Utils.uuid_V7);
 
       l_log.context(
          p_inf_id         => p_inf_id,
@@ -626,9 +626,9 @@ IS
          l_external_uuid,
          l_correlation_id,
 
-         LOWER(TRIM(p_original_req_uuid)),
+         MI_Utils.normalyze_Uuid(p_original_req_uuid),
          p_ctaxreq_id,
-         LOWER(TRIM(p_message_uuid)),
+         MI_Utils.normalyze_Uuid(p_message_uuid),
 
          p_status_cd,
 
@@ -1127,11 +1127,11 @@ IS
          p_value.parameters('ret_code') := TO_CHAR(RET_FAIL);
 
          IF p_external_uuid IS NOT NULL THEN
-            p_value.parameters('external_uuid') := TRIM(p_external_uuid);
+            p_value.parameters('external_uuid') := MI_Utils.normalyze_Uuid(p_external_uuid);
          END IF;
 
          IF p_message_uuid IS NOT NULL THEN
-            p_value.parameters('message_uuid') := TRIM(p_message_uuid);
+            p_value.parameters('message_uuid') := MI_Utils.normalyze_Uuid(p_message_uuid);
          END IF;
 
          IF l_reason_code IS NOT NULL THEN
@@ -1156,7 +1156,7 @@ IS
       
       -- Validate the transport envelope before locks and DML.
       
-      IF p_external_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_external_uuid))
+      IF p_external_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_external_uuid)
       THEN
          RETURN
             failure_Result(
@@ -1166,7 +1166,7 @@ IS
             );
       END IF;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
+      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          RETURN
             failure_Result(
@@ -1192,7 +1192,7 @@ IS
 
       g_log.enter_f(
          p_function_name => 'apply_Request_Failure',
-         p_message_text  => 'external_uuid=' || TRIM(p_external_uuid) || ', reason_code='|| l_reason_code
+         p_message_text  => 'external_uuid=' || MI_Utils.normalyze_Uuid(p_external_uuid) || ', reason_code='|| l_reason_code
       );
 
 
@@ -1215,7 +1215,7 @@ IS
                 l_current_message_uuid,
                 l_correlation_id
            FROM MI_REQ
-          WHERE EXTERNAL_UUID = LOWER(TRIM(p_external_uuid))
+          WHERE EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_external_uuid)
             FOR UPDATE;
 
       EXCEPTION
@@ -1227,7 +1227,7 @@ IS
                   p_code     => 'REQUEST_FAILURE_NOT_FOUND',
                   p_info     =>
                      'Не найден request с external_uuid='
-                     || TRIM(p_external_uuid),
+                     || MI_Utils.normalyze_Uuid(p_external_uuid),
                   p_ret_code => RET_FAIL
                );
       END;
@@ -1241,13 +1241,13 @@ IS
 
 
       IF l_status_cd = STATUS_ERROR THEN
-         IF l_current_message_uuid = LOWER(TRIM(p_message_uuid)) THEN
+         IF l_current_message_uuid = MI_Utils.normalyze_Uuid(p_message_uuid) THEN
             MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
             l_log.info(
                p_message_text => 'Request failure already applied',
                p_action_code  => 'failure_idempotent',
-               p_details_text => TO_CLOB('message_uuid=' || TRIM(p_message_uuid))
+               p_details_text => TO_CLOB('message_uuid=' || MI_Utils.normalyze_Uuid(p_message_uuid))
             );
 
             l_result :=
@@ -1262,7 +1262,7 @@ IS
 
             l_result.parameters('idempotent')  := 'true';
             l_result.parameters('reason_code') := l_reason_code;
-            l_result.parameters('message_uuid') := TRIM(p_message_uuid);
+            l_result.parameters('message_uuid') := MI_Utils.normalyze_Uuid(p_message_uuid);
 
             RETURN l_result;
          END IF;
@@ -1275,9 +1275,9 @@ IS
                p_info      =>
                     'Request уже установлен в ERROR другим сообщением: '
                  || 'current_message_uuid='
-                 || NVL(TRIM(l_current_message_uuid), '<NULL>')
+                 || NVL(MI_Utils.normalyze_Uuid(l_current_message_uuid), '<NULL>')
                  || ', incoming_message_uuid='
-                 || TRIM(p_message_uuid),
+                 || MI_Utils.normalyze_Uuid(p_message_uuid),
                p_req_id    => l_req_id,
                p_inf_id    => l_inf_id,
                p_status_cd => l_status_cd,
@@ -1312,7 +1312,7 @@ IS
              RESULT_INFO  = p_error_info,
              NOTE         = p_error_details,
              RESULT_TIME  = p_occurred_at,
-             MESSAGE_UUID = LOWER(TRIM(p_message_uuid))
+             MESSAGE_UUID = MI_Utils.normalyze_Uuid(p_message_uuid)
        WHERE REQ_ID = l_req_id
          AND STATUS_CD = STATUS_SENT;
 
@@ -1347,7 +1347,7 @@ IS
                || ', error_code='
                || NVL(p_error_code, '<NULL>')
                || ', message_uuid='
-               || TRIM(p_message_uuid)
+               || MI_Utils.normalyze_Uuid(p_message_uuid)
             )
       );
 
@@ -1369,7 +1369,7 @@ IS
 
       l_result.parameters('idempotent')   := 'false';
       l_result.parameters('reason_code')  := l_reason_code;
-      l_result.parameters('message_uuid') := TRIM(p_message_uuid);
+      l_result.parameters('message_uuid') := MI_Utils.normalyze_Uuid(p_message_uuid);
 
       RETURN l_result;
 

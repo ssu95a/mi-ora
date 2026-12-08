@@ -287,7 +287,7 @@ BEGIN
       p_req_id         => 103,
       p_itm_id         => 104,
       p_rsp_id         => 105,
-      p_correlation_id => '019a6325-4000-7000-8000-000000000001',
+      p_correlation_id => '019A6325-4000-7000-8000-0000000000AB',
       p_person_id      => 106,
       p_icusnum        => 107
    );
@@ -323,8 +323,8 @@ BEGIN
 
    assert_Equals(
       l_log_corr,
-      '019a6325-4000-7000-8000-000000000001',
-      'explicit CORRELATION_ID'
+      '019a6325-4000-7000-8000-0000000000ab',
+      'normalized CORRELATION_ID'
    );
 
    assert_True(l_log_person_id = 106, 'explicit PERSON_ID');

@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_Utils
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {07.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {09.12.2026} Sulimoff$';
 
 
    -- Набор - map, именованных параметров.
@@ -29,6 +29,16 @@ IS
    /* */ 
    FUNCTION get_Version
       RETURN VARCHAR2;
+
+
+   /*
+      Приводит UUID к нижнему регистру и убирает внешние пробелы.
+      NULL и строка из пробелов возвращают NULL.
+   */
+   FUNCTION normalyze_Uuid (
+      p_value IN VARCHAR2
+   )
+      RETURN VARCHAR2 DETERMINISTIC;
 
 
    /* 
@@ -152,21 +162,33 @@ IS
 
 
    /* */
+   FUNCTION normalyze_Uuid (
+      p_value IN VARCHAR2
+   )
+      RETURN VARCHAR2 DETERMINISTIC
+   IS
+   BEGIN
+      RETURN LOWER(TRIM(p_value));
+   END normalyze_Uuid;
+
+
+   /* */
    FUNCTION is_Uuid (
       p_value IN VARCHAR2
    )
       RETURN BOOLEAN
    IS
+      l_uuid CONSTANT VARCHAR2(32767) := normalyze_Uuid(p_value);
    BEGIN
-   
-      IF p_value IS NULL THEN
+      IF l_uuid IS NULL THEN
          RETURN FALSE;
       END IF;
 
       RETURN
          REGEXP_LIKE(
-            TRIM(p_value),
-            '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
+            l_uuid,
+            '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+            'c'
          );
          
    END is_Uuid;
@@ -179,8 +201,8 @@ IS
    )
       RETURN NUMBER
    IS
-      l_u1 CONSTANT VARCHAR2(32767) := LOWER(TRIM(u1));
-      l_u2 CONSTANT VARCHAR2(32767) := LOWER(TRIM(u2));
+      l_u1 CONSTANT VARCHAR2(32767) := normalyze_Uuid(u1);
+      l_u2 CONSTANT VARCHAR2(32767) := normalyze_Uuid(u2);
    BEGIN
       RETURN CASE
          WHEN l_u1 = l_u2 THEN 0
@@ -515,7 +537,7 @@ IS
          || SUBSTR(l_rand_b, 4, 12);
 
 
-      RETURN LOWER(l_uuid);
+      RETURN normalyze_Uuid(l_uuid);
 
    END uuid_V7;
 

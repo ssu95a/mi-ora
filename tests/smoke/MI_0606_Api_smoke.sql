@@ -72,7 +72,7 @@ DECLARE
          IZIP_SIZE, IZIP_FILES_COUNT, ICREATE_TYPE
       )
       VALUES (
-         l_mixed_doc_key, l_fixture_req_id, 'MI_0606_SMOKE_' || l_mixed_doc_key, EMPTY_BLOB(),
+         LOWER(l_mixed_doc_key), l_fixture_req_id, 'MI_0606_SMOKE_' || l_mixed_doc_key, EMPTY_BLOB(),
          0, 1, 1
       )
       RETURNING ITM_ID INTO l_fixture_itm_id;

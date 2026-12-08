@@ -105,21 +105,20 @@ BEGIN
    assert_True(l_count = 1, 'request UUIDs were not normalized');
 
    INSERT INTO MI_0054 (EXTERNAL_UUID, REQ_ID, SIG_TYPE_ID, SIG_ID, SIG_DT, PAYLOAD, MESSAGE_UUID)
-   VALUES (UPPER(l_parent_sig_id), l_parent_req_id, UPPER(c_sig_type), UPPER(l_parent_sig_id), SYSTIMESTAMP,
-           l_payload, UPPER(l_message_uuid));
+   VALUES (l_parent_sig_id, l_parent_req_id, c_sig_type, l_parent_sig_id, SYSTIMESTAMP,
+           l_payload, l_message_uuid);
 
-   UPDATE MI_0054 SET SIG_PARENT_ID = UPPER(l_other_sig_id) WHERE REQ_ID = l_parent_req_id;
+   BEGIN
+      UPDATE MI_0054 SET SIG_PARENT_ID = UPPER(l_other_sig_id) WHERE REQ_ID = l_parent_req_id;
+      assert_True(FALSE, 'direct DML accepted a noncanonical UUID');
+   EXCEPTION
+      WHEN OTHERS THEN
+         IF SQLCODE <> -2290 THEN
+            RAISE;
+         END IF;
+   END;
 
-   SELECT COUNT(*)
-     INTO l_count
-     FROM MI_0054
-    WHERE REQ_ID = l_parent_req_id
-      AND EXTERNAL_UUID = l_parent_sig_id
-      AND SIG_ID = l_parent_sig_id
-      AND SIG_TYPE_ID = c_sig_type
-      AND SIG_PARENT_ID = l_other_sig_id
-      AND MESSAGE_UUID = l_message_uuid;
-   assert_True(l_count = 1, 'direct DML did not normalize signal UUIDs');
+   UPDATE MI_0054 SET SIG_PARENT_ID = l_other_sig_id WHERE REQ_ID = l_parent_req_id;
 
    assert_Duplicate(l_original_uuid, MI_Utils.uuid_V7, 'original_req_uuid');
    assert_Duplicate(MI_Utils.uuid_V7, l_parent_sig_id, 'sig_Id');

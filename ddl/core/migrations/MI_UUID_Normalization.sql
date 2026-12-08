@@ -7,75 +7,60 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
 ALTER SESSION SET NLS_COMP = BINARY;
 
-@@../triggers/MI_UUID_Normalization.sql
+-- Миграция использует новую функцию из MI_Utils.
+@@../packages/MI_Utils.sql
+SHOW ERRORS PACKAGE MI_Utils
+SHOW ERRORS PACKAGE BODY MI_Utils
 
-DECLARE
-   l_valid_count PLS_INTEGER;
-BEGIN
-   SELECT COUNT(*)
-     INTO l_valid_count
-     FROM USER_OBJECTS
-    WHERE OBJECT_TYPE = 'TRIGGER'
-      AND STATUS = 'VALID'
-      AND OBJECT_NAME IN (
-         'T_BIU_MI_REQ__UUID', 'T_BIU_MI_RSP__UUID', 'T_BIU_MI_LOG__UUID',
-         'T_BIU_MI_0007__UUID', 'T_BIU_MI_0054__UUID', 'T_BIU_MI_0202__UUID',
-         'T_BIU_MI_0600__UUID'
-      );
-
-   IF l_valid_count <> 7 THEN
-      RAISE_APPLICATION_ERROR(-20990, 'MI UUID normalization triggers failed to compile');
-   END IF;
-END;
-/
+SELECT MI_Utils.normalyze_Uuid('  A  ') AS uuid_helper_check FROM DUAL;
 
 UPDATE MI_REQ
-   SET EXTERNAL_UUID     = LOWER(TRIM(EXTERNAL_UUID)),
-       ORIGINAL_REQ_UUID = LOWER(TRIM(ORIGINAL_REQ_UUID)),
-       MESSAGE_UUID      = LOWER(TRIM(MESSAGE_UUID)),
-       CORRELATION_ID    = LOWER(TRIM(CORRELATION_ID))
- WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(ORIGINAL_REQ_UUID, CAST(LOWER(TRIM(ORIGINAL_REQ_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(CORRELATION_ID, CAST(LOWER(TRIM(CORRELATION_ID)) AS CHAR(36)), 0, 1) = 1;
+   SET EXTERNAL_UUID     = MI_Utils.normalyze_Uuid(EXTERNAL_UUID),
+       ORIGINAL_REQ_UUID = MI_Utils.normalyze_Uuid(ORIGINAL_REQ_UUID),
+       MESSAGE_UUID      = MI_Utils.normalyze_Uuid(MESSAGE_UUID),
+       CORRELATION_ID    = MI_Utils.normalyze_Uuid(CORRELATION_ID)
+ WHERE DECODE(EXTERNAL_UUID, CAST(MI_Utils.normalyze_Uuid(EXTERNAL_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(ORIGINAL_REQ_UUID, CAST(MI_Utils.normalyze_Uuid(ORIGINAL_REQ_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(MI_Utils.normalyze_Uuid(MESSAGE_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(CORRELATION_ID, CAST(MI_Utils.normalyze_Uuid(CORRELATION_ID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_RSP
-   SET RSP_UUID = LOWER(TRIM(RSP_UUID))
- WHERE DECODE(RSP_UUID, CAST(LOWER(TRIM(RSP_UUID)) AS CHAR(36)), 0, 1) = 1;
+   SET RSP_UUID = MI_Utils.normalyze_Uuid(RSP_UUID)
+ WHERE DECODE(RSP_UUID, CAST(MI_Utils.normalyze_Uuid(RSP_UUID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_LOG
-   SET CORRELATION_ID = LOWER(TRIM(CORRELATION_ID))
- WHERE DECODE(CORRELATION_ID, CAST(LOWER(TRIM(CORRELATION_ID)) AS CHAR(36)), 0, 1) = 1;
+   SET CORRELATION_ID = MI_Utils.normalyze_Uuid(CORRELATION_ID)
+ WHERE DECODE(CORRELATION_ID, CAST(MI_Utils.normalyze_Uuid(CORRELATION_ID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_0007
-   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
-       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
- WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+   SET EXTERNAL_UUID = MI_Utils.normalyze_Uuid(EXTERNAL_UUID),
+       MESSAGE_UUID  = MI_Utils.normalyze_Uuid(MESSAGE_UUID)
+ WHERE DECODE(EXTERNAL_UUID, CAST(MI_Utils.normalyze_Uuid(EXTERNAL_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(MI_Utils.normalyze_Uuid(MESSAGE_UUID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_0054
-   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
-       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID)),
-       SIG_ID        = LOWER(TRIM(SIG_ID)),
-       SIG_PARENT_ID = LOWER(TRIM(SIG_PARENT_ID)),
-       SIG_TYPE_ID   = LOWER(TRIM(SIG_TYPE_ID))
- WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(SIG_ID, CAST(LOWER(TRIM(SIG_ID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(SIG_PARENT_ID, CAST(LOWER(TRIM(SIG_PARENT_ID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(SIG_TYPE_ID, CAST(LOWER(TRIM(SIG_TYPE_ID)) AS CHAR(36)), 0, 1) = 1;
+   SET EXTERNAL_UUID = MI_Utils.normalyze_Uuid(EXTERNAL_UUID),
+       MESSAGE_UUID  = MI_Utils.normalyze_Uuid(MESSAGE_UUID),
+       SIG_ID        = MI_Utils.normalyze_Uuid(SIG_ID),
+       SIG_PARENT_ID = MI_Utils.normalyze_Uuid(SIG_PARENT_ID),
+       SIG_TYPE_ID   = MI_Utils.normalyze_Uuid(SIG_TYPE_ID)
+ WHERE DECODE(EXTERNAL_UUID, CAST(MI_Utils.normalyze_Uuid(EXTERNAL_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(MI_Utils.normalyze_Uuid(MESSAGE_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_ID, CAST(MI_Utils.normalyze_Uuid(SIG_ID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_PARENT_ID, CAST(MI_Utils.normalyze_Uuid(SIG_PARENT_ID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(SIG_TYPE_ID, CAST(MI_Utils.normalyze_Uuid(SIG_TYPE_ID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_0202
-   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
-       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
- WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+   SET EXTERNAL_UUID = MI_Utils.normalyze_Uuid(EXTERNAL_UUID),
+       MESSAGE_UUID  = MI_Utils.normalyze_Uuid(MESSAGE_UUID)
+ WHERE DECODE(EXTERNAL_UUID, CAST(MI_Utils.normalyze_Uuid(EXTERNAL_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(MI_Utils.normalyze_Uuid(MESSAGE_UUID) AS CHAR(36)), 0, 1) = 1;
 
 UPDATE MI_0600
-   SET EXTERNAL_UUID = LOWER(TRIM(EXTERNAL_UUID)),
-       MESSAGE_UUID  = LOWER(TRIM(MESSAGE_UUID))
- WHERE DECODE(EXTERNAL_UUID, CAST(LOWER(TRIM(EXTERNAL_UUID)) AS CHAR(36)), 0, 1) = 1
-    OR DECODE(MESSAGE_UUID, CAST(LOWER(TRIM(MESSAGE_UUID)) AS CHAR(36)), 0, 1) = 1;
+   SET EXTERNAL_UUID = MI_Utils.normalyze_Uuid(EXTERNAL_UUID),
+       MESSAGE_UUID  = MI_Utils.normalyze_Uuid(MESSAGE_UUID)
+ WHERE DECODE(EXTERNAL_UUID, CAST(MI_Utils.normalyze_Uuid(EXTERNAL_UUID) AS CHAR(36)), 0, 1) = 1
+    OR DECODE(MESSAGE_UUID, CAST(MI_Utils.normalyze_Uuid(MESSAGE_UUID) AS CHAR(36)), 0, 1) = 1;
 
 DECLARE
    l_duplicate_index VARCHAR2(30);
@@ -178,5 +163,118 @@ BEGIN
                AND COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) IS NOT NULL THEN INF_ID END
       )'
    );
+END;
+/
+
+DECLARE
+   c_uuid_pattern CONSTANT VARCHAR2(100) :=
+      '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+   c_legacy_pattern CONSTANT VARCHAR2(100) :=
+      '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$';
+
+   PROCEDURE put_Uuid_Check(
+      p_table      IN VARCHAR2,
+      p_column     IN VARCHAR2,
+      p_allow_text IN BOOLEAN DEFAULT FALSE
+   )
+   IS
+      l_name       VARCHAR2(30) := 'CK_' || p_table || '__' || p_column;
+      l_new_name   VARCHAR2(30);
+      l_condition  VARCHAR2(32767);
+      l_status     USER_CONSTRAINTS.STATUS%TYPE;
+      l_validated  USER_CONSTRAINTS.VALIDATED%TYPE;
+      l_new_count  PLS_INTEGER;
+      l_definition VARCHAR2(1000);
+   BEGIN
+      IF p_allow_text THEN
+         l_name := 'CK_MI_LOG__CORR_UUID_FORMAT';
+      END IF;
+
+      l_new_name := l_name || '_N';
+
+      BEGIN
+         SELECT SEARCH_CONDITION, STATUS, VALIDATED
+           INTO l_condition, l_status, l_validated
+           FROM USER_CONSTRAINTS
+          WHERE TABLE_NAME = p_table AND CONSTRAINT_NAME = l_name AND CONSTRAINT_TYPE = 'C';
+      EXCEPTION
+         WHEN NO_DATA_FOUND THEN
+            NULL;
+      END;
+
+      IF INSTR(l_condition, c_uuid_pattern) > 0 THEN
+         IF l_status <> 'ENABLED' OR l_validated <> 'VALIDATED' THEN
+            EXECUTE IMMEDIATE 'ALTER TABLE ' || p_table || ' ENABLE VALIDATE CONSTRAINT ' || l_name;
+         END IF;
+         RETURN;
+      END IF;
+
+      SELECT COUNT(*)
+        INTO l_new_count
+        FROM USER_CONSTRAINTS
+       WHERE TABLE_NAME = p_table AND CONSTRAINT_NAME = l_new_name;
+
+      IF l_status IS NOT NULL AND NVL(INSTR(l_condition, c_legacy_pattern), 0) = 0 THEN
+         RAISE_APPLICATION_ERROR(-20990, 'Unexpected UUID constraint definition: ' || l_name);
+      END IF;
+
+      IF l_status IS NOT NULL THEN
+         l_definition := REPLACE(l_condition, c_legacy_pattern, c_uuid_pattern);
+      ELSE
+         l_definition := p_column || ' IS NULL OR REGEXP_LIKE('
+                        || p_column || ', ''' || c_uuid_pattern || ''', ''c'')';
+
+         -- MI_LOG также принимает текстовые диагностические ключи.
+         IF p_allow_text THEN
+            l_definition := l_definition || ' OR NOT REGEXP_LIKE(TRIM('
+                           || p_column || '), ''' || c_uuid_pattern || ''', ''i'')';
+         END IF;
+      END IF;
+
+      IF l_new_count = 0 THEN
+         EXECUTE IMMEDIATE 'ALTER TABLE ' || p_table || ' ADD CONSTRAINT '
+                           || l_new_name || ' CHECK (' || l_definition || ') ENABLE VALIDATE';
+      END IF;
+
+      -- Сначала включаем новый CHECK, затем заменяем прежний под тем же именем.
+      IF l_status IS NOT NULL THEN
+         EXECUTE IMMEDIATE 'ALTER TABLE ' || p_table || ' DROP CONSTRAINT ' || l_name;
+      END IF;
+
+      EXECUTE IMMEDIATE 'ALTER TABLE ' || p_table || ' RENAME CONSTRAINT '
+                        || l_new_name || ' TO ' || l_name;
+   END put_Uuid_Check;
+BEGIN
+   put_Uuid_Check('MI_REQ', 'EXTERNAL_UUID');
+   put_Uuid_Check('MI_REQ', 'ORIGINAL_REQ_UUID');
+   put_Uuid_Check('MI_REQ', 'MESSAGE_UUID');
+   put_Uuid_Check('MI_REQ', 'CORRELATION_ID');
+   put_Uuid_Check('MI_RSP', 'RSP_UUID');
+   put_Uuid_Check('MI_LOG', 'CORRELATION_ID', p_allow_text => TRUE);
+   put_Uuid_Check('MI_0007', 'EXTERNAL_UUID');
+   put_Uuid_Check('MI_0007', 'MESSAGE_UUID');
+   put_Uuid_Check('MI_0054', 'EXTERNAL_UUID');
+   put_Uuid_Check('MI_0054', 'MESSAGE_UUID');
+   put_Uuid_Check('MI_0054', 'SIG_ID');
+   put_Uuid_Check('MI_0054', 'SIG_PARENT_ID');
+   put_Uuid_Check('MI_0054', 'SIG_TYPE_ID');
+   put_Uuid_Check('MI_0202', 'EXTERNAL_UUID');
+   put_Uuid_Check('MI_0202', 'MESSAGE_UUID');
+   put_Uuid_Check('MI_0600', 'EXTERNAL_UUID');
+   put_Uuid_Check('MI_0600', 'MESSAGE_UUID');
+
+   -- Удаляем объекты предыдущей редакции только после установки CHECK.
+   FOR r IN (
+      SELECT TRIGGER_NAME
+        FROM USER_TRIGGERS
+       WHERE TRIGGER_NAME IN (
+          'T_BIU_MI_REQ__UUID', 'T_BIU_MI_RSP__UUID', 'T_BIU_MI_LOG__UUID',
+          'T_BIU_MI_0007__UUID', 'T_BIU_MI_0054__UUID', 'T_BIU_MI_0202__UUID',
+          'T_BIU_MI_0600__UUID'
+       )
+   )
+   LOOP
+      EXECUTE IMMEDIATE 'DROP TRIGGER ' || r.TRIGGER_NAME;
+   END LOOP;
 END;
 /

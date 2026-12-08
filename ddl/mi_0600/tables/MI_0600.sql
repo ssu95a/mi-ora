@@ -44,7 +44,7 @@ CREATE TABLE MI_0600
       CHECK (
          REGEXP_LIKE(
             EXTERNAL_UUID,
-            '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$',
+            '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
             'c'
          )
       ),
@@ -54,7 +54,7 @@ CREATE TABLE MI_0600
          MESSAGE_UUID IS NULL
          OR REGEXP_LIKE(
                MESSAGE_UUID,
-               '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$',
+               '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
                'c'
             )
       ),

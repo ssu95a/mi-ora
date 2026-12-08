@@ -132,8 +132,6 @@ PROMPT ------------------------------------------------------------
 PROMPT Triggers
 PROMPT ------------------------------------------------------------
 
-@ddl/core/triggers/MI_UUID_Normalization.sql
-
 @ddl/mi_0600/triggers/T_AU_MI_REQ__0600_SENT.sql
 SHOW ERRORS TRIGGER T_AU_MI_REQ__0600_SENT
 

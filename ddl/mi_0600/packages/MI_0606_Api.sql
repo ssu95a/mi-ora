@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.4} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.5} {09.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -677,7 +677,7 @@ IS
       BEGIN
          
          SELECT TRIM(r.CTAXREQ_ID),
-                TRIM(i.EXTERNAL_UUID),
+                MI_Utils.normalyze_Uuid(i.EXTERNAL_UUID),
                 TRIM(f.CZIP_FILE_NAME),
                 i.BZIP_DATA,
                 i.CZIP_NAME
@@ -786,7 +786,7 @@ IS
              p_correlation_id
         FROM MI_REQ
        WHERE INF_ID = cInfId
-         AND EXTERNAL_UUID = LOWER(TRIM(p_request_uuid))
+         AND EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_request_uuid)
          FOR UPDATE;
 
       SELECT ITM_ID,
@@ -800,11 +800,11 @@ IS
          FOR UPDATE;
 
       IF p_doc_key IS NOT NULL
-         AND l_item_uuid <> LOWER(TRIM(p_doc_key))
+         AND l_item_uuid <> MI_Utils.normalyze_Uuid(p_doc_key)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_DOC_KEY_MISMATCH',
-            p_info => 'SEND_DOCUMENT docKey mismatch: expected=' || TRIM(l_item_uuid) || ', actual=' || TRIM(p_doc_key)
+            p_info => 'SEND_DOCUMENT docKey mismatch: expected=' || MI_Utils.normalyze_Uuid(l_item_uuid) || ', actual=' || MI_Utils.normalyze_Uuid(p_doc_key)
          );
       END IF;
       
@@ -836,7 +836,7 @@ IS
         JOIN MI_REQ r
           ON r.REQ_ID = i.REQ_ID
        WHERE r.INF_ID = cInfId
-         AND i.EXTERNAL_UUID = LOWER(TRIM(p_doc_key));
+         AND i.EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_doc_key);
 
       SELECT STATUS_CD,
              CORRELATION_ID
@@ -855,7 +855,7 @@ IS
         FROM MI_0600
        WHERE ITM_ID = p_itm_id
          AND REQ_ID = p_req_id
-         AND EXTERNAL_UUID = LOWER(TRIM(p_doc_key))
+         AND EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_doc_key)
          FOR UPDATE;
          
    END lock_By_Doc_Key;
@@ -892,7 +892,7 @@ IS
             );
          END IF;
 
-         IF p_current_msg = LOWER(TRIM(p_message_uuid)) THEN
+         IF p_current_msg = MI_Utils.normalyze_Uuid(p_message_uuid) THEN
             p_ret_code := RET_ALREADY_APPLIED;
             p_ret_info := 'Terminal result already applied';
 
@@ -929,7 +929,7 @@ IS
              ERROR_CODE   = p_error_code,
              CRES_INFO    = p_info,
              TRES_TIME    = p_response_time,
-             MESSAGE_UUID = LOWER(TRIM(p_message_uuid))
+             MESSAGE_UUID = MI_Utils.normalyze_Uuid(p_message_uuid)
        WHERE 
              ITM_ID = p_itm_id
          AND MESSAGE_UUID IS NULL;
@@ -995,7 +995,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_request_uuid))
+      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_request_uuid)
       THEN
          raise_Technical_Error (
             p_code     => 'MI_0606_INVALID_REQUEST_UUID',
@@ -1004,7 +1004,7 @@ IS
          );
       END IF;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
+      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1013,7 +1013,7 @@ IS
          );
       END IF;
 
-      IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_doc_key))
+      IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(p_doc_key)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_DOC_KEY',
@@ -1196,7 +1196,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
+      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1206,7 +1206,7 @@ IS
 
 
       IF p_doc_key IS NULL
-         OR NOT MI_Utils.is_Uuid(TRIM(p_doc_key))
+         OR NOT MI_Utils.is_Uuid(p_doc_key)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_DOC_KEY',
@@ -1320,14 +1320,14 @@ IS
          SET REC_STATE = l_rec_state
        WHERE ID = l_outfile_id
          AND REC_STATE = '2'
-         AND LOWER(TRIM(DOCKEY)) = LOWER(TRIM(p_doc_key));
+         AND MI_Utils.normalyze_Uuid(DOCKEY) = MI_Utils.normalyze_Uuid(p_doc_key);
 
       IF SQL%ROWCOUNT <> 1 THEN
          raise_Technical_Error(
             p_code => 'MI_0606_SOURCE_STATE_NOT_UPDATED',
             p_info => 'DOCUMENT_STATUS could not update RSD_OUTFILES'
                       || '; outfile_id=' || l_outfile_id
-                      || '; docKey=' || TRIM(p_doc_key)
+                      || '; docKey=' || MI_Utils.normalyze_Uuid(p_doc_key)
                       || '; expected_state=2; target_state=' || l_rec_state
          );
       END IF;
@@ -1393,7 +1393,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_request_uuid))
+      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_request_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_REQUEST_UUID',
@@ -1402,7 +1402,7 @@ IS
          );
       END IF;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(TRIM(p_message_uuid))
+      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1564,7 +1564,7 @@ IS
 
       l_file_name := TRIM(p_source.file_name);
       l_task_id   := TRIM(p_source.task_id);
-      l_doc_key   := LOWER(TRIM(p_source.doc_key));
+      l_doc_key   := MI_Utils.normalyze_Uuid(p_source.doc_key);
 
       IF l_file_name IS NULL THEN
          p_ret_code := RET_FAIL;

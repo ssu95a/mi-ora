@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Logger
 AS
   
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {26.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {09.12.2026} Sulimoff$';
 
    -- Уровни логирования.
    --
@@ -287,7 +287,7 @@ END MI_Logger;
 CREATE OR REPLACE PACKAGE BODY MI_Logger
 AS
 
-   cVersion CONSTANT VARCHAR2(100) := 'MI_Logger 1.3.0';
+   cVersion CONSTANT VARCHAR2(100) := 'MI_Logger 1.3.2';
 
    g_log_enabled BOOLEAN     := TRUE;
    
@@ -599,7 +599,7 @@ END output_Level_Code;
 
       p_wsp_od         := p_wsp_id;
       p_inf_od         := p_inf_id;
-      p_correlation_od := p_correlation_id;
+      p_correlation_od := SUBSTR(MI_Utils.normalyze_Uuid(p_correlation_id), 1, 36);
 
 
       /*
@@ -750,7 +750,7 @@ END output_Level_Code;
          p_itm_id,
          p_rsp_id,
 
-         SUBSTR(p_correlation_id, 1, 36),
+         p_correlation_id,
 
          p_person_id,
          p_icusnum

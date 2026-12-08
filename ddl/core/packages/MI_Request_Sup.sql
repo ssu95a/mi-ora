@@ -216,21 +216,21 @@ IS
          );
       END IF;
 
-      IF TRIM(p_message_uuid) IS NULL THEN
+      IF MI_Utils.normalyze_Uuid(p_message_uuid) IS NULL THEN
          MI_ResultCtx.raise_Error(
             p_code => 'REQUEST_SUP_INVALID_MESSAGE_UUID',
             p_info => 'p_message_uuid must not be NULL'
          );
       END IF;
 
-      IF TRIM(p_original_request_uuid) IS NULL THEN
+      IF MI_Utils.normalyze_Uuid(p_original_request_uuid) IS NULL THEN
          MI_ResultCtx.raise_Error(
             p_code => 'REQUEST_SUP_INVALID_ORIGINAL_UUID',
             p_info => 'p_original_request_uuid must not be NULL'
          );
       END IF;
 
-      IF TRIM(p_correlation_id) IS NULL THEN
+      IF MI_Utils.normalyze_Uuid(p_correlation_id) IS NULL THEN
          MI_ResultCtx.raise_Error(
             p_code => 'REQUEST_SUP_INVALID_CORRELATION_ID',
             p_info => 'p_correlation_id must not be NULL'

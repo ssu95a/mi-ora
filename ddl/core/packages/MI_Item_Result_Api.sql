@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Item_Result_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.4} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.5} {09.12.2026} Sulimoff$';
 
 
    /*
@@ -561,9 +561,9 @@ IS
                'table='
             || l_item_table
             || ', request_uuid='
-            || TRIM(p_request_uuid)
+            || MI_Utils.normalyze_Uuid(p_request_uuid)
             || ', item_uuid='
-            || TRIM(p_item_uuid)
+            || MI_Utils.normalyze_Uuid(p_item_uuid)
       );
 
 
@@ -582,7 +582,7 @@ IS
                 l_status_cd,
                 l_correlation_id
            FROM MI_REQ
-          WHERE EXTERNAL_UUID = LOWER(TRIM(p_request_uuid))
+          WHERE EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_request_uuid)
             FOR UPDATE;
 
       EXCEPTION
@@ -595,7 +595,7 @@ IS
             RETURN
                failure_Result(
                   p_code => 'ITEM_RESULT_REQUEST_NOT_FOUND',
-                  p_info => 'Request not found: request_uuid=' || TRIM(p_request_uuid)
+                  p_info => 'Request not found: request_uuid=' || MI_Utils.normalyze_Uuid(p_request_uuid)
                );
       END;
 
@@ -638,7 +638,7 @@ IS
             INTO l_itm_id,
                  l_current_message
             USING l_req_id,
-                  LOWER(TRIM(p_item_uuid));
+                  MI_Utils.normalyze_Uuid(p_item_uuid);
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
@@ -650,7 +650,7 @@ IS
             RETURN
                failure_Result(
                   p_code      => 'ITEM_RESULT_ITEM_NOT_FOUND',
-                  p_info      => 'Item not found: table=' || l_item_table || ', request_uuid=' || TRIM(p_request_uuid) || ', item_uuid=' || TRIM(p_item_uuid),
+                  p_info      => 'Item not found: table=' || l_item_table || ', request_uuid=' || MI_Utils.normalyze_Uuid(p_request_uuid) || ', item_uuid=' || MI_Utils.normalyze_Uuid(p_item_uuid),
                   p_req_id    => l_req_id,
                   p_inf_id    => l_inf_id,
                   p_status_cd => l_status_cd
@@ -670,7 +670,7 @@ IS
          
          try_Complete_Request();
 
-         IF l_current_message = LOWER(TRIM(p_message_uuid)) THEN
+         IF l_current_message = MI_Utils.normalyze_Uuid(p_message_uuid) THEN
             l_log.info(
                p_message_text => 'Item result already applied',
                p_action_code  => 'already_applied'
@@ -693,7 +693,7 @@ IS
          l_log.warn(
             p_message_text => 'Item result conflicts with another message',
             p_action_code  => 'message_conflict',
-            p_details_text => TO_CLOB( 'current_message_uuid=' || TRIM(l_current_message) || ', new_message_uuid=' || TRIM(p_message_uuid) )
+            p_details_text => TO_CLOB( 'current_message_uuid=' || MI_Utils.normalyze_Uuid(l_current_message) || ', new_message_uuid=' || MI_Utils.normalyze_Uuid(p_message_uuid) )
          );
 
          RETURN
@@ -705,7 +705,7 @@ IS
                p_inf_id    => l_inf_id,
                p_itm_id    => l_itm_id,
                p_status_cd => l_status_cd,
-               p_details   => TO_CLOB( 'current_message_uuid=' || TRIM(l_current_message) || ', new_message_uuid=' || TRIM(p_message_uuid)  )
+               p_details   => TO_CLOB( 'current_message_uuid=' || MI_Utils.normalyze_Uuid(l_current_message) || ', new_message_uuid=' || MI_Utils.normalyze_Uuid(p_message_uuid)  )
             );
             
       END IF;
@@ -832,7 +832,7 @@ IS
          USING l_ires_code,
                l_cres_info,
                p_response_time,
-               LOWER(TRIM(p_message_uuid)),
+               MI_Utils.normalyze_Uuid(p_message_uuid),
                l_error_code,
                l_itm_id;
 
