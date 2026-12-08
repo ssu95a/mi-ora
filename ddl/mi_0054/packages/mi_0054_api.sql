@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.1} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -31,6 +31,7 @@ create or replace package mi_0054_api is
    /*
       Регистрирует ответ 56 в статусе NEW, фиксирует транзакцию и вызывает Multi-Bus.
       Вызывающая сторона выделяет отдельную транзакцию для этой процедуры.
+      Пустой или отсутствующий родитель 54 даёт RET_FAIL до регистрации ответа.
       При ошибке отправки p_req_id содержит ID уже зафиксированного ответа.
    */
    PROCEDURE apply_Signal_Response (
@@ -628,6 +629,12 @@ create or replace package body mi_0054_api is
          p_message_text  => 'sigType_Id=' || p_sig_Type_Id || ', sig_Id=' || p_sig_Id
       );
 
+      IF TRIM(p_sig_Parent_Id) IS NULL THEN
+         p_ret_info := 'MI_0056_PARENT_SIGNAL_REQUIRED: sig_parent_id is required';
+         l_log.warn(p_ret_info, 'parent_signal');
+         RETURN;
+      END IF;
+
       IF p_sig_Type_Id IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Type_Id)
       THEN
          raise_Technical_Error(
@@ -644,7 +651,7 @@ create or replace package body mi_0054_api is
          );
       END IF;
 
-      IF TRIM(p_sig_Parent_Id) IS NOT NULL AND NOT MI_Utils.is_Uuid(p_sig_Parent_Id) THEN
+      IF NOT MI_Utils.is_Uuid(p_sig_Parent_Id) THEN
          raise_Technical_Error(
             p_code => 'MI_0056_INVALID_SIG_PARENT_ID',
             p_info => 'SIGNAL_RESPONSE.sig_Parent_Id must be a valid UUID'
@@ -677,27 +684,25 @@ create or replace package body mi_0054_api is
          );
       END IF;
       
-      IF exists_Signal(l_sig_id) THEN
-         prepare_Duplicate_Return;
-         RETURN;
-      END IF;
-      
-
       BEGIN
-      
          SELECT r.CORRELATION_ID, r.REQ_ID
            INTO l_correlation_id, l_parent_Req_Id
            FROM MI_0054 i
            JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
           WHERE r.INF_ID = cInf54
             AND LOWER(TRIM(i.SIG_ID)) = l_sig_parent_id;
-          
+
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            -- Ответ можно зарегистрировать без найденного родительского запроса.
-            l_log.warn('Не найден полученный запрос для сигнала ' || l_sig_parent_id);
-      END;      
-      
+            p_ret_info := 'MI_0056_PARENT_SIGNAL_NOT_FOUND: signal 54 not found; sig_parent_id=' || l_sig_parent_id;
+            l_log.warn(p_ret_info, 'parent_signal');
+            RETURN;
+      END;
+
+      IF exists_Signal(l_sig_id) THEN
+         prepare_Duplicate_Return;
+         RETURN;
+      END IF;
       
       -- запись
       MI_Transaction.create_Savepoint(l_own_savepoint);

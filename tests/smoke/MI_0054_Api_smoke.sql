@@ -1,5 +1,5 @@
--- Oracle 12.1. Requires MI_0054 and an MI_INF entry for 54.
--- Check duplicate rejection for 54 and 56 with a journal fixture.
+-- Oracle 12.1. Requires MI_0054 and MI_INF entries for 54 and 56.
+-- Use an existing response sig_id so no test publishes a signal.
 SET SERVEROUTPUT ON SIZE UNLIMITED
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
@@ -8,10 +8,12 @@ DECLARE
 
    l_original_uuid  MI_REQ.ORIGINAL_REQ_UUID%TYPE := 'ab' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_parent_sig_id  MI_0054.SIG_ID%TYPE := 'cd' || SUBSTR(MI_Utils.uuid_V7, 3);
+   l_other_sig_id   MI_0054.SIG_ID%TYPE := 'ef' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
    l_payload        CLOB := TO_CLOB('{"fixture":true}');
    l_result         MI_ResultCtx.exec_Result_t;
    l_parent_req_id  MI_REQ.REQ_ID%TYPE;
+   l_other_req_id   MI_REQ.REQ_ID%TYPE;
    l_req_id         MI_REQ.REQ_ID%TYPE;
    l_itm_id         MI_0054.ITM_ID%TYPE;
    l_ret_code       NUMBER;
@@ -55,6 +57,29 @@ DECLARE
       );
    END assert_Duplicate;
 
+   PROCEDURE assert_Response_Rejected(
+      p_parent_id     IN VARCHAR2,
+      p_expected_code IN VARCHAR2
+   )
+   IS
+   BEGIN
+      MI_0054_Api.apply_Signal_Response(
+         p_sig_parent_id => p_parent_id,
+         p_sig_type_id   => UPPER(c_sig_type),
+         p_sig_id        => l_parent_sig_id,
+         p_sig_dt        => SYSTIMESTAMP,
+         p_sig_payload   => l_payload,
+         p_req_id        => l_req_id,
+         p_ret_code      => l_ret_code,
+         p_ret_info      => l_ret_info
+      );
+
+      assert_True(
+         l_ret_code = -1 AND l_req_id IS NULL AND INSTR(l_ret_info, p_expected_code || ':') = 1,
+         'expected ' || p_expected_code || ', got ' || l_ret_info
+      );
+   END assert_Response_Rejected;
+
 BEGIN
    SAVEPOINT mi_0054_smoke;
 
@@ -74,26 +99,28 @@ BEGIN
    assert_Duplicate(l_original_uuid, MI_Utils.uuid_V7, 'original_req_uuid');
    assert_Duplicate(MI_Utils.uuid_V7, l_parent_sig_id, 'sig_Id');
 
-   MI_0054_Api.apply_Signal_Response(
-      p_sig_parent_id => l_parent_sig_id,
-      p_sig_type_id   => UPPER(c_sig_type),
-      p_sig_id        => l_parent_sig_id,
-      p_sig_dt        => SYSTIMESTAMP,
-      p_sig_payload   => l_payload,
-      p_req_id        => l_req_id,
-      p_ret_code      => l_ret_code,
-      p_ret_info      => l_ret_info
+   l_result := MI_Request_Api.create_Request(
+      p_inf_id    => 56,
+      p_status_cd => MI_Request_Api.STATUS_NEW
    );
+   assert_True(MI_ResultCtx.is_Success(l_result), 'cannot create non-54 fixture: ' || l_result.result_info);
+   l_other_req_id := MI_ResultCtx.result_Number(l_result, 'req_id');
 
-   assert_True(
-      l_ret_code = -1 AND l_req_id IS NULL AND INSTR(l_ret_info, 'MI_0056_DUPLICATE_SIGNAL:') = 1,
-      'expected duplicate response rejection: ' || l_ret_info
-   );
+   INSERT INTO MI_0054 (EXTERNAL_UUID, REQ_ID, SIG_TYPE_ID, SIG_ID, SIG_DT, PAYLOAD)
+   VALUES (MI_Utils.uuid_V7(), l_other_req_id, c_sig_type, l_other_sig_id, SYSTIMESTAMP, l_payload);
+
+   assert_Response_Rejected(NULL, 'MI_0056_PARENT_SIGNAL_REQUIRED');
+   assert_Response_Rejected('   ', 'MI_0056_PARENT_SIGNAL_REQUIRED');
+   assert_Response_Rejected(MI_Utils.uuid_V7, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
+   assert_Response_Rejected(l_other_sig_id, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
+
+   -- This reaches the duplicate response check only after finding the uppercase parent.
+   assert_Response_Rejected(l_parent_sig_id, 'MI_0056_DUPLICATE_SIGNAL');
 
    ROLLBACK TO mi_0054_smoke;
 
-   SELECT COUNT(*) INTO l_count FROM MI_REQ WHERE REQ_ID = l_parent_req_id;
-   assert_True(l_count = 0, 'duplicate handling committed the fixture');
+   SELECT COUNT(*) INTO l_count FROM MI_REQ WHERE REQ_ID IN (l_parent_req_id, l_other_req_id);
+   assert_True(l_count = 0, 'response rejection committed a fixture');
 
    DBMS_OUTPUT.put_line('MI_0054 smoke passed');
 EXCEPTION
