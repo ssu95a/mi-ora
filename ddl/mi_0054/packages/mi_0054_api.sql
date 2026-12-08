@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.1} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -29,8 +29,9 @@ create or replace package mi_0054_api is
    );
    
    /*
-      Регистрирует ответ 56 в статусе NEW. p_req_id возвращается при RET_OK (0).
-      После COMMIT вызывающая сторона передаёт этот ID в MI_Mbus.send_Request.
+      Регистрирует ответ 56 в статусе NEW, фиксирует транзакцию и вызывает Multi-Bus.
+      Вызывающая сторона выделяет отдельную транзакцию для этой процедуры.
+      При ошибке отправки p_req_id содержит ID уже зафиксированного ответа.
    */
    PROCEDURE apply_Signal_Response (
 
@@ -576,6 +577,11 @@ create or replace package body mi_0054_api is
       l_sig_id              MI_0054.SIG_ID%TYPE;
       l_sig_parent_id       MI_0054.SIG_PARENT_ID%TYPE;
 
+      l_send_result         MI_ResultCtx.exec_Result_t;
+      l_delivery_outcome    VARCHAR2(2000);
+      l_retry_safe          VARCHAR2(2000);
+      l_delivery_info       VARCHAR2(100 CHAR);
+
       l_payload_Size        NUMERIC;
 
       l_own_savePoint       DCL.T_Name;
@@ -773,17 +779,56 @@ create or replace package body mi_0054_api is
          p_action_code  => 'create'
       );
 
-      p_req_id   := l_req_id;
-      p_ret_code := RET_OK;
-      p_ret_info := 'SIGNAL_RESPONSE registered for sending';
+      -- XXL читает ответ по REQ_ID из отдельной сессии.
+      COMMIT;
+      l_own_savepoint := NULL;
+      p_req_id := l_req_id;
+
+      MI_MBus.send_Request(p_req_id => l_req_id, p_result => l_send_result);
+
+      MI_ResultCtx.export_Jdbc_Result(
+         p_result       => l_send_result,
+         p_success_code => RET_OK,
+         p_failure_code => RET_FAIL,
+         p_ret_code     => p_ret_code,
+         p_ret_info     => p_ret_info
+      );
+
+      p_ret_code :=
+         CASE
+            WHEN MI_ResultCtx.is_Success(l_send_result)
+             AND l_send_result.result_code IN (
+                    'SEND_PUBLISHED',
+                    MI_MBus.RESULT_ALREADY_SENT,
+                    MI_MBus.RESULT_ALREADY_COMPLETED
+                 )
+            THEN RET_OK
+            ELSE RET_FAIL
+         END;
+
+      l_delivery_outcome := MI_ResultCtx.result_Value(l_send_result, 'delivery_outcome');
+      l_retry_safe := MI_ResultCtx.result_Value(l_send_result, 'retry_safe');
+      l_delivery_info :=
+           CASE WHEN l_delivery_outcome IS NOT NULL
+                THEN '; delivery_outcome=' || SUBSTR(l_delivery_outcome, 1, 32) END
+        || CASE WHEN l_retry_safe IS NOT NULL
+                THEN '; retry_safe=' || SUBSTR(l_retry_safe, 1, 16) END;
+
+      IF l_delivery_info IS NOT NULL THEN
+         p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
+      END IF;
 
       l_log.exit_f (
          p_function_name => 'apply_Signal_Response',
-         p_message_text  => 'OK'
+         p_message_text  => p_ret_info
       );
 
    EXCEPTION
       WHEN DUP_VAL_ON_INDEX THEN
+         IF l_own_savepoint IS NULL THEN
+            RAISE;
+         END IF;
+
          MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
 
          IF exists_Signal(l_sig_id) THEN
