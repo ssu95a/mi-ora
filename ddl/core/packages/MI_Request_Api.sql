@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Request_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.3} {26.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.4} {08.12.2026} Sulimoff$';
 
 
    SUBTYPE Status_t IS PLS_INTEGER RANGE -1 .. 3;
@@ -36,8 +36,17 @@ IS
       RETURN BOOLEAN;
 
 
+   /* */
    FUNCTION exists_Request (
       p_req_id IN MI_REQ.REQ_ID%TYPE
+   )
+      RETURN BOOLEAN;
+
+
+   /* */
+   FUNCTION exists_Original_Request (
+      p_inf_id            IN MI_REQ.INF_ID%TYPE,
+      p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE
    )
       RETURN BOOLEAN;
 
@@ -288,6 +297,31 @@ IS
       WHEN NO_DATA_FOUND THEN
          RETURN FALSE;
    END exists_Request;
+
+
+   /* */
+   FUNCTION exists_Original_Request (
+      p_inf_id            IN MI_REQ.INF_ID%TYPE,
+      p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE
+   )
+      RETURN BOOLEAN
+   IS
+      l_dummy PLS_INTEGER;
+   BEGIN
+   
+      SELECT 1
+        INTO l_dummy
+        FROM MI_REQ r
+       WHERE 
+             r.inf_Id = p_inf_Id AND r.ORIGINAL_REQ_UUID = p_original_req_uuid;
+
+      RETURN TRUE;
+
+   EXCEPTION
+      WHEN NO_DATA_FOUND THEN
+         RETURN FALSE;
+         
+   END exists_Original_Request;
 
 
    /* */

@@ -64,6 +64,7 @@ IS
    IS
       l_name DCL.T_Name;
    BEGIN
+      
       IF p_name IS NULL THEN
          RETURN TRUE;
       END IF;
@@ -72,6 +73,7 @@ IS
       p_name := NULL;
 
       RETURN DCL.RollBack(l_name);
+      
    END rollback_Savepoint_Impl;
 
 
@@ -86,12 +88,14 @@ IS
       l_name DCL.T_Name;
       l_result BOOLEAN;
    BEGIN
+   
       l_name := p_name;
       l_result := rollback_Savepoint_Impl(p_name);
 
       RETURN l_result IS NOT NULL AND l_result;
 
    EXCEPTION
+   
       WHEN OTHERS THEN
          p_log.error (
             p_message_text => 'DCL rollback failed',
@@ -99,7 +103,8 @@ IS
             p_details_text => TO_CLOB( 'savepoint=' || l_name || '; error='  || SQLERRM )
          );
 
-         RETURN FALSE;
+      RETURN FALSE;
+      
    END rollback_Savepoint;
 
 

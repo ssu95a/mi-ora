@@ -3,24 +3,26 @@ IS
 
    VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {06.12.2026} Sulimoff$';
 
-
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
    RESULT_ALREADY_SENT        CONSTANT VARCHAR2(100) := 'ALREADY_SENT';
    RESULT_ALREADY_COMPLETED   CONSTANT VARCHAR2(100) := 'ALREADY_COMPLETED';
+   
    /* Оставлено для source compatibility; transport больше не возвращает его. */
    RESULT_MBUS_NOT_IMPLEMENTED CONSTANT VARCHAR2(100) := 'MBUS_NOT_IMPLEMENTED';
 
 
+   /* */
    FUNCTION get_Version
       RETURN VARCHAR2;
 
 
    /*
-      Формирует XXLRequest для существующего request и передаёт его в
-      transport boundary.
+      Формирует XXLRequest для существующего request и передаёт его в transport.
 
       BUSY/SENT/DONE являются идемпотентными успешными состояниями.
-      NEW/ERROR допускают отправку. Статус request эта процедура не меняет.
+      NEW/ERROR допускают отправку. 
+      
+      Статус request эта процедура не меняет.
    */
    PROCEDURE send_Request (
       p_req_id  IN  MI_REQ.REQ_ID%TYPE,
@@ -31,8 +33,10 @@ IS
    /*
       Формирует XXLRequest для business response.
 
-      Отправлять допускается только READY response. SENT является
-      идемпотентным успешным состоянием. Статус response не меняется.
+      Отправлять допускается только READY response. 
+      SENT является идемпотентным успешным состоянием. 
+      
+      Статус response не меняется.
    */
    PROCEDURE send_Response (
       p_rsp_id  IN  MI_RSP.RSP_ID%TYPE,
@@ -48,11 +52,6 @@ IS
          p_req_id IS NOT NULL -> REQUEST;
          иначе p_inf_id IS NOT NULL -> INF;
          иначе -> XXL.
-
-      Oracle 12.1 divergence: p_parameters передаётся как CLOB с JSON-текстом,
-      а не как PostgreSQL jsonb. NULL означает пустой объект {}. Непустое
-      значение обязано быть strict JSON object. В XML включается escaped text
-      этого JSON object; значения параметров и полный XML не логируются.
    */
    PROCEDURE send_Command (
       p_result      OUT MI_ResultCtx.exec_Result_t,
@@ -73,10 +72,8 @@ IS
    cLogger         CONSTANT VARCHAR2(64)  := 'mi.mbus';
    cMultiBus_Gate  CONSTANT VARCHAR2(100) := 'r-xxl-gate';
 
-   cErr_Request_Not_Found CONSTANT VARCHAR2(100) :=
-      'MI_MBUS.SEND_REQUEST#REQUEST_NOT_FOUND_IN_X';
-   cErr_Request_Bad_Status CONSTANT VARCHAR2(100) :=
-      'MI_MBUS.SEND_REQUEST#BAD_STATUS';
+   cErr_Request_Not_Found CONSTANT VARCHAR2(100)  := 'MI_MBUS.SEND_REQUEST#REQUEST_NOT_FOUND_IN_X';
+   cErr_Request_Bad_Status CONSTANT VARCHAR2(100) := 'MI_MBUS.SEND_REQUEST#BAD_STATUS';
    cErr_Request_Bad_Identity CONSTANT VARCHAR2(100) :=
       'MI_MBUS.SEND_REQUEST#INVALID_IDENTITY';
    cErr_Request_Unexpected CONSTANT VARCHAR2(100) :=
@@ -130,14 +127,11 @@ IS
       'MI_MBUS.TRANSPORT#INVALID_CONFIGURATION';
 
 
-   g_log CONSTANT MI_Logger_T :=
-      MI_Logger_T(
-         p_logger_name  => cLogger,
-         p_package_name => $$PLSQL_UNIT
-      );
+   /* Глобальный логгер */
+   g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
 
-      /* */
+   /* */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -146,7 +140,7 @@ IS
    END get_Version;
 
 
-      /* */
+   /* */
    PROCEDURE put_Common_Context (
       p_result        IN OUT NOCOPY MI_ResultCtx.exec_Result_t,
       p_call_uuid     IN VARCHAR2,
@@ -169,10 +163,11 @@ IS
       MI_ResultCtx.put_Number(p_result, 'itm_id', p_itm_id);
       MI_ResultCtx.put_Number(p_result, 'rsp_id', p_rsp_id);
       MI_ResultCtx.put_Number(p_result, 'status_cd', p_status_cd);
+      
    END put_Common_Context;
 
 
-      /* */
+   /* */
    FUNCTION scoped_Property (
       p_inf_id      IN MI_INF.INF_ID%TYPE,
       p_wsp_id      IN MI_WSP.WSP_ID%TYPE,
@@ -183,35 +178,23 @@ IS
    IS
       l_value VARCHAR2(32767);
    BEGIN
-      l_value :=
-         MI_Prp.get_Sys_Property(
-            p_prp_id    => p_property,
-            p_def_value => p_def_value
-         );
+   
+      l_value := MI_Prp.get_Sys_Property( p_prp_id => p_property, p_def_value => p_def_value );
 
       IF p_wsp_id IS NOT NULL THEN
-         l_value :=
-            MI_Prp.get_Wsp_Property(
-               p_wsp_id    => p_wsp_id,
-               p_prp_id    => p_property,
-               p_def_value => l_value
-            );
+         l_value := MI_Prp.get_Wsp_Property( p_wsp_id    => p_wsp_id, p_prp_id    => p_property, p_def_value => l_value );
       END IF;
 
       IF p_inf_id IS NOT NULL THEN
-         l_value :=
-            MI_Prp.get_Inf_Property(
-               p_inf_id    => p_inf_id,
-               p_prp_id    => p_property,
-               p_def_value => l_value
-            );
+         l_value := MI_Prp.get_Inf_Property( p_inf_id    => p_inf_id, p_prp_id    => p_property, p_def_value => l_value );
       END IF;
 
       RETURN TRIM(l_value);
+      
    END scoped_Property;
 
 
-      /* */
+   /* */
    PROCEDURE resolve_Transport_Settings (
       p_inf_id          IN  MI_INF.INF_ID%TYPE,
       p_wsp_id          IN  MI_WSP.WSP_ID%TYPE,
@@ -235,14 +218,11 @@ IS
       )
       IS
       BEGIN
-         p_result :=
-            MI_ResultCtx.failure(
-               p_code => cErr_Transport_Config,
-               p_info => p_info
-            );
+         p_result := MI_ResultCtx.failure( p_code => cErr_Transport_Config, p_info => p_info );
          MI_ResultCtx.put_Parameter(p_result, 'property_name', p_property);
       END invalid_Property;
    BEGIN
+   
       p_is_valid := FALSE;
 
       l_gate_alias :=
@@ -318,15 +298,18 @@ IS
          RETURN;
       END IF;
 
-      p_gate_alias := l_gate_alias;
-      p_request_queue := l_request_queue;
+      p_gate_alias     := l_gate_alias;
+      p_request_queue  := l_request_queue;
       p_response_queue := l_response_queue;
-      p_timeout_sec := l_timeout_num;
+      p_timeout_sec    := l_timeout_num;
+      
       p_is_valid := TRUE;
+      
    END resolve_Transport_Settings;
 
 
-      /* */
+
+   /* */
    PROCEDURE call_Transport (
       p_request_xml         IN  CLOB,
       p_expected_action     IN  VARCHAR2,
@@ -362,8 +345,9 @@ IS
          p_log.error(
             p_message_text => p_result.result_code || ': ' || p_result.result_info,
             p_action_code  => 'transport',
-            p_details_text => TO_CLOB('layer=' || l_layer || '; location=' || NVL(l_location, 'MI_mbus.call_Transport')
-                              || '; action=' || p_expected_action
+            p_details_text => TO_CLOB('layer=' || l_layer 
+                              || '; location=' || NVL(l_location, 'MI_mbus.call_Transport')
+                              || '; action='   || p_expected_action
                               || '; bus_correlation_id=' || l_correlation
                               || '; bus_result_code=' || TO_CHAR(l_bus_result)
                               || '; cause_code=' || p_result.cause_code
@@ -371,21 +355,28 @@ IS
                               || CHR(10) || p_result.result_details
                               || CHR(10) || p_result.cause_details
          );
+         
       END log_Failure;
+      
    BEGIN
+      
       IF p_request_xml IS NULL THEN
-         p_result :=
-            MI_ResultCtx.failure(
+         p_result := MI_ResultCtx.failure(
                p_code => 'MI_MBUS.TRANSPORT#EMPTY_REQUEST',
                p_info => 'XXLRequest was not prepared'
             );
          MI_ResultCtx.put_Parameter(p_result, 'error_location', 'MI_mbus.call_Transport');
-         log_Failure;
+         
+         log_Failure();
+
          RETURN;
+         
       END IF;
 
       BEGIN
+      
          l_bus_result :=
+         
             CBS_BUS.QUERY_BUS_CLOB(
                cSqueue_name => p_request_queue,
                cDqueue_name => p_response_queue,
@@ -404,19 +395,21 @@ IS
                   p_sqlcode => SQLCODE,
                   p_sqlerrm => SQLERRM,
                   p_code    => p_bus_error_code,
-                  p_info    =>
-                     'Oracle Multi-Bus call failed; delivery outcome is unknown'
+                  p_info    => 'Oracle Multi-Bus call failed; delivery outcome is unknown'
                );
             IF NOT p_result.parameters.EXISTS('error_location') THEN
                MI_ResultCtx.put_Parameter(p_result, 'error_location', 'CBS_BUS.QUERY_BUS_CLOB');
             END IF;
+            
             MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
             MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
-            MI_ResultCtx.put_Parameter(p_result, 'request_queue', p_request_queue);
+            MI_ResultCtx.put_Parameter(p_result, 'request_queue',  p_request_queue );
             MI_ResultCtx.put_Parameter(p_result, 'response_queue', p_response_queue);
-            MI_ResultCtx.put_Parameter(p_result, 'gate_alias', p_gate_alias);
-            MI_ResultCtx.put_Number(p_result, 'timeout_sec', p_timeout_sec);
-            log_Failure;
+            MI_ResultCtx.put_Parameter(p_result, 'gate_alias',     p_gate_alias    );
+            MI_ResultCtx.put_Number   (p_result, 'timeout_sec',    p_timeout_sec   );
+            
+            log_Failure();
+            
             RETURN;
       END;
 
@@ -424,17 +417,10 @@ IS
          l_response_size := DBMS_LOB.getlength(l_response_xml);
       END IF;
 
-      p_log.debug(
-         p_message_text => 'Oracle Multi-Bus call completed',
-         p_action_code  => 'transport',
-         p_details_text =>
-               'bus_result_code='
-            || NVL(TO_CHAR(l_bus_result, 'TM9'), '<NULL>')
-            || '; response_size='
-            || TO_CHAR(l_response_size, 'TM9')
-      );
+      p_log.debug( p_message_text => 'Oracle Multi-Bus call completed', p_action_code  => 'transport', p_details_text => 'bus_result_code=' || NVL(TO_CHAR(l_bus_result, 'TM9'), '<NULL>') || '; response_size=' || TO_CHAR(l_response_size, 'TM9') );
 
       IF NVL(l_bus_result, -1) <> 0 THEN
+      
          p_result :=
             MI_ResultCtx.failure(
                p_code       => p_bus_error_code,
@@ -442,14 +428,12 @@ IS
                p_cause_code => 'MBUS_ERROR',
                p_cause_info => SUBSTR(l_error_message, 1, 2000)
             );
+         
          MI_ResultCtx.put_Parameter(p_result, 'error_location', 'CBS_BUS.QUERY_BUS_CLOB');
          MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
          MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
-      ELSIF l_response_size = 0
-         OR REGEXP_LIKE(
-               DBMS_LOB.SUBSTR(l_response_xml, 4000, 1),
-               '^[[:space:]]*$'
-            )
+         
+      ELSIF l_response_size = 0 OR REGEXP_LIKE( DBMS_LOB.SUBSTR(l_response_xml, 4000, 1), '^[[:space:]]*$' )
       THEN
          p_result :=
             MI_ResultCtx.failure(
@@ -488,13 +472,15 @@ IS
       MI_ResultCtx.put_Parameter(p_result, 'response_queue', p_response_queue);
       MI_ResultCtx.put_Parameter(p_result, 'gate_alias', p_gate_alias);
       MI_ResultCtx.put_Number(p_result, 'timeout_sec', p_timeout_sec);
+      
       IF MI_ResultCtx.is_Failed(p_result) THEN
-         log_Failure;
+         log_Failure();
       END IF;
+      
    END call_Transport;
 
 
-      /* */
+   /* */
    PROCEDURE send_Request (
       p_req_id  IN  MI_REQ.REQ_ID%TYPE,
       p_result  OUT MI_ResultCtx.exec_Result_t
@@ -518,14 +504,14 @@ IS
 
       l_log             MI_Logger_T := g_log;
    BEGIN
+   
       IF p_req_id IS NULL THEN
-         p_result :=
-            MI_ResultCtx.failure(
-               p_code => cErr_Request_Not_Found,
-               p_info => 'p_req_id is required'
-            );
+         
+         p_result := MI_ResultCtx.failure( p_code => cErr_Request_Not_Found, p_info => 'p_req_id is required' );
          put_Common_Context(p_result, l_call_uuid, p_req_id => p_req_id);
+         
          RETURN;
+         
       END IF;
 
       BEGIN

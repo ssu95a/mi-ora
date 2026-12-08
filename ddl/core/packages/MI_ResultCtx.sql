@@ -3,7 +3,7 @@ IS
    PRAGMA SERIALLY_REUSABLE;
 
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {02.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {08.12.2026} Sulimoff$';
 
    cResult_Success CONSTANT VARCHAR2(100) := 'SUCCESS';
    cResult_Error   CONSTANT VARCHAR2(100) := 'ERROR';
@@ -48,10 +48,7 @@ IS
    */
    result_Failed_Exc EXCEPTION;
 
-   PRAGMA EXCEPTION_INIT(
-      result_Failed_Exc,
-      -20002
-   );
+   PRAGMA EXCEPTION_INIT( result_Failed_Exc,  -20002 );
 
 
    /* */
@@ -80,11 +77,13 @@ IS
    )
       RETURN exec_Result_t;
 
+
    /* */
    FUNCTION is_Success (
       p_result IN exec_Result_t
    )
       RETURN BOOLEAN;
+
 
    /* */
    FUNCTION is_Failed (
@@ -106,7 +105,7 @@ IS
       p_value   IN VARCHAR2
    );
 
-
+   /* */
    PROCEDURE put_Number (
       p_result  IN OUT NOCOPY exec_Result_t,
       p_name    IN VARCHAR2,
@@ -114,11 +113,19 @@ IS
    );
 
 
+   /* */
    FUNCTION result_Number (
       p_result  IN exec_Result_t,
       p_name    IN VARCHAR2
    )
       RETURN NUMBER;
+
+   /* */
+   FUNCTION result_Value (
+      p_result  IN exec_Result_t,
+      p_name    IN VARCHAR2
+   )
+      RETURN VARCHAR2;
 
 
    /*
@@ -143,16 +150,15 @@ IS
 
          [{"name":"parameter_name","value":"parameter_value"}]
 
-      value является строкой либо JSON null. Такое представление позволяет
-      Oracle 12.1 разобрать произвольные имена через JSON_TABLE без ручного
-      JSON parser и без зависимости от APEX_JSON.
+      value является строкой либо JSON null. 
 
       Имена ограничены контрактом ParameterList_t (100 символов), значения —
       2000 символов. Значение, которое нельзя представить без потери данных,
       считается ошибкой формата ответа.
 
       Для успешного ответа p_expected_action, если он задан, должен совпадать
-      с action. Failure-response сохраняется независимо от action: Java error
+      с action. 
+      Failure-response сохраняется независимо от action: Java error
       mapper может выставлять для него action по умолчанию.
    */
    FUNCTION result_From_Xml (
@@ -186,7 +192,7 @@ IS
       p_result IN exec_Result_t
    );
 
-
+   /* */
    PROCEDURE raise_Error (
       p_code          IN VARCHAR2,
       p_info          IN VARCHAR2 DEFAULT 'Операция завершилась ошибкой',
@@ -246,15 +252,16 @@ CREATE OR REPLACE PACKAGE BODY MI_ResultCtx
 IS
    PRAGMA SERIALLY_REUSABLE;
 
-
+   /* Версия пакета в XLL - там проверяется */
    cXxl_Response_Version CONSTANT VARCHAR2(10) := '1.1';
 
-
+   /* */
    g_exec_result exec_Result_t;
+   
    g_has_current BOOLEAN := FALSE;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -263,7 +270,7 @@ IS
    END get_Version;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE clear_Current
    IS
    BEGIN
@@ -280,10 +287,11 @@ IS
       g_exec_result.parameters.DELETE;
 
       g_has_current := FALSE;
+      
    END clear_Current;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE set_Current (
       p_result IN exec_Result_t
    )
@@ -299,13 +307,14 @@ IS
       g_exec_result.cause_info     := p_result.cause_info;
       g_exec_result.cause_details  := p_result.cause_details;
 
-      g_exec_result.parameters := p_result.parameters;
+      g_exec_result.parameters     := p_result.parameters;
 
       g_has_current := TRUE;
+      
    END set_Current;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION has_Current_Result
       RETURN BOOLEAN
    IS
@@ -314,7 +323,7 @@ IS
    END has_Current_Result;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION current_Result
       RETURN exec_Result_t
    IS
@@ -323,7 +332,7 @@ IS
    END current_Result;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION success (
       p_code     IN VARCHAR2 DEFAULT NULL,
       p_info     IN VARCHAR2 DEFAULT 'Завершено успешно',
@@ -333,29 +342,17 @@ IS
    IS
       l_result exec_Result_t;
    BEGIN
-      l_result.is_success := TRUE;
-
-      l_result.result_code :=
-         SUBSTR(
-            NVL(p_code, cResult_Success),
-            1,
-            100
-         );
-
-      l_result.result_info :=
-         SUBSTR(
-            p_info,
-            1,
-            300
-         );
-
-      l_result.result_details := p_details;
-
+      l_result.is_success  := TRUE;
+      l_result.result_code := SUBSTR( NVL(p_code, cResult_Success), 1, 100 );
+      l_result.result_info := SUBSTR( p_info, 1, 300 );
+      l_result.result_details 
+                           := p_details;
       RETURN l_result;
+      
    END success;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION failure (
       p_code          IN VARCHAR2 DEFAULT NULL,
       p_info          IN VARCHAR2 DEFAULT 'Операция завершилась ошибкой',
@@ -369,41 +366,20 @@ IS
    IS
       l_result exec_Result_t;
    BEGIN
-      l_result.is_success := FALSE;
+      l_result.is_success  := FALSE;
+      l_result.result_code := SUBSTR( NVL(p_code, cResult_Error), 1, 100 );
+      l_result.result_info := SUBSTR( p_info, 1, 300 );
+      l_result.result_details 
+                           := p_details;
 
-      l_result.result_code :=
-         SUBSTR(
-            NVL(p_code, cResult_Error),
-            1,
-            100
-         );
+      l_result.cause_code := SUBSTR( p_cause_code, 1, 100 );
+      l_result.cause_info := SUBSTR( p_cause_info, 1, 2000 );
 
-      l_result.result_info :=
-         SUBSTR(
-            p_info,
-            1,
-            300
-         );
-
-      l_result.result_details := p_details;
-
-      l_result.cause_code :=
-         SUBSTR(
-            p_cause_code,
-            1,
-            100
-         );
-
-      l_result.cause_info :=
-         SUBSTR(
-            p_cause_info,
-            1,
-            2000
-         );
-
-      l_result.cause_details := p_cause_details;
+      l_result.cause_details 
+                          := p_cause_details;
 
       RETURN l_result;
+      
    END failure;
 
 
@@ -414,6 +390,7 @@ IS
       RETURN BOOLEAN
    IS
    BEGIN
+   
       IF p_result.is_success THEN
          RETURN TRUE;
       END IF;
@@ -480,11 +457,29 @@ IS
    END result_Number;
 
 
+   /* */
+   FUNCTION result_Value (
+      p_result  IN exec_Result_t,
+      p_name    IN VARCHAR2
+   )
+      RETURN VARCHAR2
+   IS
+   BEGIN
+      RETURN p_result.parameters(p_name);
+   EXCEPTION
+      WHEN NO_DATA_FOUND OR VALUE_ERROR THEN
+         RETURN NULL;
+         
+   END result_Value;
+
+
+   /* */
    FUNCTION diagnostic_Suffix(p_result IN exec_Result_t)
       RETURN VARCHAR2
    IS
       l_suffix VARCHAR2(32767);
    BEGIN
+   
       IF is_Failed(p_result) THEN
          IF p_result.parameters.EXISTS('error_layer') AND p_result.parameters('error_layer') = 'XXI' THEN
             l_suffix := '; layer=XXI';
@@ -498,11 +493,11 @@ IS
       END IF;
 
       IF p_result.cause_code IS NOT NULL OR p_result.cause_info IS NOT NULL THEN
-         l_suffix := l_suffix || '; cause=' || NVL(p_result.cause_code, '<NO_CAUSE_CODE>')
-                     || ': ' || NVL(p_result.cause_info, '<NO_CAUSE_INFO>');
+         l_suffix := l_suffix || '; cause=' || NVL(p_result.cause_code, '<NO_CAUSE_CODE>') || ': ' || NVL(p_result.cause_info, '<NO_CAUSE_INFO>');
       END IF;
 
       RETURN l_suffix;
+      
    END diagnostic_Suffix;
 
 
@@ -526,15 +521,8 @@ IS
          END IF;
       END IF;
 
-      p_ret_info :=
-         SUBSTR(
-               NVL(p_result.result_code, '<NO_RESULT_CODE>')
-            || ': '
-            || NVL(p_result.result_info, '<NO_RESULT_INFO>')
-            || diagnostic_Suffix(p_result),
-            1,
-            4000
-         );
+      p_ret_info := SUBSTR( NVL(p_result.result_code, '<NO_RESULT_CODE>')  || ': ' || NVL(p_result.result_info, '<NO_RESULT_INFO>') || diagnostic_Suffix(p_result), 1, 4000 );
+      
    END export_Jdbc_Result;
 
 
@@ -592,28 +580,26 @@ IS
                    (
                       parameter_no     FOR ORDINALITY,
                       parameter_name   VARCHAR2(100)
-                         PATH '$.name' ERROR ON ERROR,
+                        PATH '$.name'  ERROR ON ERROR,
                       parameter_value  VARCHAR2(2000)
-                         PATH '$.value' ERROR ON ERROR
+                        PATH '$.value' ERROR ON ERROR
                    )
                 ) p
           ORDER BY p.parameter_no
-      ) LOOP
+      ) 
+      LOOP
+      
          IF r_parameter.parameter_name IS NULL THEN
-            response_Parse_Error(
-               'parameter name must contain 1..100 characters'
-            );
+            response_Parse_Error( 'parameter name must contain 1..100 characters' );
          END IF;
 
          IF l_seen_names.EXISTS(r_parameter.parameter_name) THEN
-            response_Parse_Error(
-               'duplicate parameter name: ' || r_parameter.parameter_name
-            );
+            response_Parse_Error( 'duplicate parameter name: ' || r_parameter.parameter_name );
          END IF;
 
          l_seen_names(r_parameter.parameter_name) := TRUE;
-         p_parameters(r_parameter.parameter_name) :=
-            r_parameter.parameter_value;
+         p_parameters(r_parameter.parameter_name) := r_parameter.parameter_value;
+         
       END LOOP;
 
    EXCEPTION
@@ -623,6 +609,7 @@ IS
          END IF;
 
          response_Parse_Error('invalid parameters array: ' || SQLERRM);
+         
    END parse_Json_Parameters;
 
 
@@ -704,10 +691,7 @@ IS
       l_action := TRIM(l_action);
 
       IF l_version IS NULL OR l_version <> cXxl_Response_Version THEN
-         response_Parse_Error(
-               'unsupported XXLResponse version: expected '
-            || cXxl_Response_Version
-         );
+         response_Parse_Error( 'unsupported XXLResponse version: expected ' || cXxl_Response_Version  );
       END IF;
 
       l_boolean_text := LOWER(TRIM(l_is_success_text));
@@ -720,16 +704,15 @@ IS
          response_Parse_Error('required boolean is_success is invalid');
       END IF;
 
-      IF l_result.is_success
-         AND p_expected_action IS NOT NULL
+      IF l_result.is_success AND p_expected_action IS NOT NULL
       THEN
+      
          IF l_action IS NULL THEN
             response_Parse_Error('action is required for successful response');
          ELSIF l_action <> TRIM(p_expected_action) THEN
-            response_Parse_Error(
-               'successful response action does not match request'
-            );
+            response_Parse_Error( 'successful response action does not match request' );
          END IF;
+         
       END IF;
 
       l_result_code := TRIM(l_result_code);
@@ -752,14 +735,14 @@ IS
          response_Parse_Error('cause_info exceeds 2000 characters');
       END IF;
 
-      l_result.result_code := l_result_code;
-      l_result.result_info := TRIM(l_result_info);
+      l_result.result_code    := l_result_code;
+      l_result.result_info    := TRIM(l_result_info);
       l_result.result_details := l_result_details;
-      l_result.cause_code := TRIM(l_cause_code);
-      l_result.cause_info := TRIM(l_cause_info);
-      l_result.cause_details := l_cause_details;
+      l_result.cause_code     := TRIM(l_cause_code);
+      l_result.cause_info     := TRIM(l_cause_info);
+      l_result.cause_details  := l_cause_details;
 
-      parse_Json_Parameters(
+      parse_Json_Parameters (
          p_json       => l_parameters_text,
          p_parameters => l_result.parameters
       );
@@ -773,6 +756,7 @@ IS
       END IF;
 
       RETURN l_result;
+      
    END result_From_Xml;
 
 
@@ -813,18 +797,17 @@ IS
       END IF;
 
       IF l_backtrace IS NOT NULL THEN
+
          IF l_details IS NOT NULL THEN
             l_details := l_details || CHR(10);
          END IF;
 
-         l_details :=
-            l_details
-            || 'BACKTRACE:'
-            || CHR(10)
-            || l_backtrace;
+         l_details := l_details || 'BACKTRACE:' || CHR(10) || l_backtrace;
+         
       END IF;
 
       RETURN l_details;
+      
    END current_Error_Details;
 
 

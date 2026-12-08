@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Utils
 IS
 
-   /** */
+   /* */
    VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {07.12.2026} Sulimoff$';
 
 
@@ -31,18 +31,22 @@ IS
       RETURN VARCHAR2;
 
 
-   -- Проверка канонического текстового представления UUID.
-   -- Версия UUID намеренно не ограничивается.
-   -- NULL и строки другого формата возвращают FALSE.
+   /* 
+      Проверка канонического текстового представления UUID.
+      Версия UUID намеренно не ограничивается.
+      NULL и строки другого формата возвращают FALSE. 
+   */
    FUNCTION is_Uuid (
       p_value IN VARCHAR2
    )
       RETURN BOOLEAN;
 
 
-   -- Сравнивает UUID без учёта регистра и пробелов по краям.
-   -- Возвращает -1, 0 или 1. Если любой аргумент пуст, возвращает NULL.
-   -- Для проверки формата используйте is_Uuid.
+   /* 
+      Сравнивает UUID без учёта регистра и пробелов по краям.
+      
+      Возвращает -1, 0 или 1. Если любой аргумент пуст, возвращает NULL.
+   */       
    FUNCTION compare_Uuid (
       u1 IN VARCHAR2,
       u2 IN VARCHAR2
@@ -50,7 +54,10 @@ IS
       RETURN NUMBER;
 
 
-   -- Проверяет равенство с теми же правилами обработки регистра и NULL.
+    /* 
+      Проверяет равенство с теми же правилами обработки регистра и NULL.
+      PL/SQL версия
+    */
    FUNCTION equals_Uuid (
       u1 IN VARCHAR2,
       u2 IN VARCHAR2
@@ -58,13 +65,15 @@ IS
       RETURN BOOLEAN;
 
 
-   -- Проверяет и нормализует простой Oracle identifier.
-   --
-   -- Разрешены только неприведённые к кавычкам ASCII-имена текущей схемы,
-   -- совместимые с ограничением Oracle 12.1 в 30 байт. Schema prefix,
-   -- quoted identifiers и фрагменты SQL запрещены.
-   --
-   -- Возвращает имя в uppercase. При ошибке поднимает ORA-20010.
+   /*
+      Проверяет и нормализует простой Oracle identifier.
+
+      Разрешены только неприведённые к кавычкам ASCII-имена текущей схемы,
+      совместимые с ограничением Oracle 12.1 в 30 байт. Schema prefix,
+      quoted identifiers и фрагменты SQL запрещены.
+
+      Возвращает имя в uppercase. При ошибке поднимает ORA-20010.
+   */
    FUNCTION simple_Sql_Name (
       p_value IN VARCHAR2,
       p_kind  IN VARCHAR2 DEFAULT 'SQL identifier'
@@ -72,10 +81,12 @@ IS
       RETURN VARCHAR2;
 
 
-   -- ParameterList_t -> Attribute_List_t.
-   --
-   -- ParameterList_t содержит только строковые значения, поэтому
-   -- data_type заполняется значением 'string'.
+   /*
+      ParameterList_t -> Attribute_List_t.
+
+      ParameterList_t содержит только строковые значения, поэтому
+      data_type заполняется значением 'string'.
+   */
    FUNCTION to_Attribute_List (
       p_parameters IN ParameterList_t
    )
@@ -113,10 +124,12 @@ IS
       RETURN NUMBER;
 
 
-   -- UUID version 7 согласно RFC 9562.
-   --
-   -- Первые 48 бит содержат Unix timestamp в миллисекундах UTC.
-   -- Остальные биты, кроме version/variant, заполняются случайными данными.
+   /*
+      UUID version 7 согласно RFC 9562.
+
+      Первые 48 бит содержат Unix timestamp в миллисекундах UTC.
+      Остальные биты, кроме version/variant, заполняются случайными данными.
+   */
    FUNCTION uuid_V7
       RETURN Uuid_t;
 
@@ -125,9 +138,9 @@ END MI_Utils;
 CREATE OR REPLACE PACKAGE BODY MI_Utils
 IS
 
-   cFmt_Money     CONSTANT VARCHAR2(50) := 'FM9999999999999990D99999999';
+   cFmt_Money   CONSTANT VARCHAR2(50) := 'FM9999999999999990D99999999';
 
-   t_unix_Epoch   CONSTANT TIMESTAMP := TIMESTAMP '1970-01-01 00:00:00';
+   t_unix_Epoch CONSTANT TIMESTAMP := TIMESTAMP '1970-01-01 00:00:00';
 
    /* */
    FUNCTION get_Version
@@ -137,6 +150,7 @@ IS
       RETURN VERSION;
    END get_Version;
 
+
    /* */
    FUNCTION is_Uuid (
       p_value IN VARCHAR2
@@ -144,6 +158,7 @@ IS
       RETURN BOOLEAN
    IS
    BEGIN
+   
       IF p_value IS NULL THEN
          RETURN FALSE;
       END IF;
@@ -153,6 +168,7 @@ IS
             TRIM(p_value),
             '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
          );
+         
    END is_Uuid;
 
 
@@ -443,16 +459,11 @@ IS
          SYS_EXTRACT_UTC является SQL-функцией. На Oracle 12.1 вызываем её
          в SQL-контексте, а не как прямое PL/SQL expression.
       */
-      SELECT CAST(
-                SYS_EXTRACT_UTC(SYSTIMESTAMP)
-                AS TIMESTAMP
-             )
+      SELECT CAST( SYS_EXTRACT_UTC(SYSTIMESTAMP) AS TIMESTAMP )
         INTO l_now_utc
         FROM dual;
 
-      l_delta :=
-         l_now_utc
-         - t_unix_Epoch;
+      l_delta := l_now_utc  - t_unix_Epoch;
 
       l_unix_ms :=
            EXTRACT(DAY    FROM l_delta) * 86400000
@@ -460,32 +471,19 @@ IS
          + EXTRACT(MINUTE FROM l_delta) * 60000
          + TRUNC(EXTRACT(SECOND FROM l_delta) * 1000);
 
-      l_timestamp_hex :=
-         number_To_Hex(
-            p_value => l_unix_ms,
-            p_width => 12
-         );
+      l_timestamp_hex := number_To_Hex( p_value => l_unix_ms, p_width => 12 );
 
 
       /*
          Для rand_a + variant/rand_b требуется 74 случайных бита.
          Берём 80 бит из DBMS_CRYPTO.RANDOMBYTES и лишние биты отбрасываем.
       */
-      l_random_hex :=
-         RAWTOHEX(
-            DBMS_CRYPTO.RANDOMBYTES(10)
-         );
+      l_random_hex := RAWTOHEX( DBMS_CRYPTO.RANDOMBYTES(10) );
 
       /*
          Первые 12 случайных бит -> rand_a.
       */
-      l_rand_a :=
-         SUBSTR(
-            l_random_hex,
-            1,
-            3
-         );
-
+      l_rand_a := SUBSTR( l_random_hex, 1, 3 );
 
       /*
          Для variant старшие 2 бита должны быть 10.
@@ -495,33 +493,14 @@ IS
             10 -> A
             11 -> B
       */
-      l_variant_pos :=
-         MOD(
-            INSTR(
-               '0123456789ABCDEF',
-               SUBSTR(l_random_hex, 4, 1)
-            ) - 1,
-            4
-         ) + 1;
+      l_variant_pos := MOD( INSTR( '0123456789ABCDEF', SUBSTR(l_random_hex, 4, 1) ) - 1, 4 ) + 1;
 
-      l_variant_hex :=
-         SUBSTR(
-            '89AB',
-            l_variant_pos,
-            1
-         );
-
+      l_variant_hex := SUBSTR( '89AB', l_variant_pos,  1 );
 
       /*
          После variant используются ещё 60 случайных бит.
       */
-      l_rand_b :=
-         SUBSTR(
-            l_random_hex,
-            5,
-            15
-         );
-
+      l_rand_b := SUBSTR( l_random_hex, 5, 15 );
 
       l_uuid :=
            SUBSTR(l_timestamp_hex, 1, 8)

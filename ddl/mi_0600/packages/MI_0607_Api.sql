@@ -48,6 +48,7 @@ IS
       COMMIT процедура не выполняет.
    */
    PROCEDURE process_Document_Received (
+   
       p_original_req_uuid IN  MI_REQ.ORIGINAL_REQ_UUID%TYPE,
       p_message_uuid      IN  MI_REQ.MESSAGE_UUID%TYPE,
       p_correlation_id    IN  MI_REQ.CORRELATION_ID%TYPE,
@@ -450,7 +451,7 @@ IS
 
       l_journal_name := journal_Name( p_inf_id, l_original_req_uuid );
 
-      IF duplicate_Request_Exists( p_inf_id, l_original_req_uuid ) THEN
+      IF MI_request_Api.exists_Original_Request( p_inf_id, l_original_req_uuid ) THEN
          
          return_Duplicate_Request( );
          RETURN;
