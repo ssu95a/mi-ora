@@ -1,11 +1,14 @@
-# Local Oracle credentials
-tools/oracle.env
-*.local.env
-
 # Игнорировать всё
 *
+# разрешить обход каталогов
+!*/
+
 
 # Разрешить только исходные файлы
 !*.sql
 !*.cmd
 !*.md
+
+# Local Oracle credentials
+tools/oracle.env
+*.local.env
