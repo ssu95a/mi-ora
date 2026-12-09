@@ -1,9 +1,9 @@
--- Стенд 0600 с таблицами MI_REQ, MI_RSP, MI_LOG и MI_0600.
+-- DDL для пустого стенда 0600 с таблицами MI_REQ, MI_RSP, MI_LOG и MI_0600.
 -- Запускать под владельцем таблиц MI, в отдельной сессии SQL*Plus.
--- На время миграции и последующей установки пакетов остановить обработчики MI.
--- При конфликте уникальности обновление данных откатывается. Разрешить конфликт
--- в данных и повторить скрипт. DDL Oracle фиксируется отдельно.
+WHENEVER OSERROR EXIT FAILURE ROLLBACK
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+
 SET DEFINE ON
 DEFINE MI_UUID_STAGE_FULL = 0
-@@MI_UUID_Normalization_Impl.sql
+@@MI_UUID_Normalization_DDL.sql
 UNDEFINE MI_UUID_STAGE_FULL
