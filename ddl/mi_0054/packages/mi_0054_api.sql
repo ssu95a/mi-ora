@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.1} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -28,6 +28,22 @@ create or replace package mi_0054_api is
       p_ret_info         OUT VARCHAR2
    );
    
+   /*
+      Регистрирует самостоятельный исходящий сигнал 55 в статусе NEW.
+      После успешного вызова бизнес-модуль фиксирует транзакцию
+      и передаёт p_req_id в MI_MBus.send_Request отдельным вызовом.
+   */
+   PROCEDURE create_Signal_Request (
+      p_sig_type_id IN  MI_0054.SIG_TYPE_ID%TYPE,
+      p_sig_id      IN  MI_0054.SIG_ID%TYPE,
+      p_sig_dt      IN  MI_0054.SIG_DT%TYPE,
+      p_sig_payload IN  MI_0054.PAYLOAD%TYPE,
+      p_req_id      OUT MI_REQ.REQ_ID%TYPE,
+      p_ret_code    OUT NUMBER,
+      p_ret_info    OUT VARCHAR2
+   );
+
+
    /*
       Регистрирует ответ 56 в статусе NEW, фиксирует транзакцию и вызывает Multi-Bus.
       Вызывающая сторона выделяет отдельную транзакцию для этой процедуры.
@@ -549,6 +565,172 @@ create or replace package body mi_0054_api is
          
    end apply_Signal_Received;
    
+
+   /* Самостоятельный исходящий сигнал. */
+   PROCEDURE create_Signal_Request (
+      p_sig_type_id IN  MI_0054.SIG_TYPE_ID%TYPE,
+      p_sig_id      IN  MI_0054.SIG_ID%TYPE,
+      p_sig_dt      IN  MI_0054.SIG_DT%TYPE,
+      p_sig_payload IN  MI_0054.PAYLOAD%TYPE,
+      p_req_id      OUT MI_REQ.REQ_ID%TYPE,
+      p_ret_code    OUT NUMBER,
+      p_ret_info    OUT VARCHAR2
+   )
+   IS
+      l_sig_id     MI_0054.SIG_ID%TYPE;
+      l_req_id     MI_REQ.REQ_ID%TYPE;
+      l_itm_id     MI_0054.ITM_ID%TYPE;
+      l_savepoint  DCL.T_Name;
+      l_is_json    PLS_INTEGER;
+      l_sqlcode    PLS_INTEGER;
+      l_result     MI_ResultCtx.exec_Result_t;
+      l_log        MI_Logger_T := g_log;
+
+      PROCEDURE return_Duplicate
+      IS
+      BEGIN
+         p_ret_code := RET_FAIL;
+         p_ret_info := 'MI_0055_DUPLICATE_SIGNAL: signal already registered; sig_id=' || l_sig_id;
+         l_log.context(p_inf_id => cInf55);
+         l_log.warn(p_ret_info, 'duplicate_signal');
+      END return_Duplicate;
+
+      PROCEDURE return_Failure
+      IS
+      BEGIN
+         MI_ResultCtx.export_Jdbc_Result(l_result, RET_OK, RET_FAIL, p_ret_code, p_ret_info);
+         p_ret_code := RET_FAIL;
+
+         l_log.error(
+            p_message_text => 'create_Signal_Request failed',
+            p_action_code  => 'create',
+            p_details_text => TO_CLOB(p_ret_info) || CHR(10) || l_result.cause_details
+         );
+      END return_Failure;
+   BEGIN
+      p_req_id   := NULL;
+      p_ret_code := RET_FAIL;
+      p_ret_info := NULL;
+
+      l_log.context(p_inf_id => cInf55);
+
+      IF TRIM(p_sig_type_id) IS NULL OR NOT MI_Utils.is_Uuid(p_sig_type_id) THEN
+         raise_Technical_Error('MI_0055_INVALID_SIG_TYPE_ID', 'sig_type_id must be a valid UUID');
+      END IF;
+
+      IF TRIM(p_sig_id) IS NULL OR NOT MI_Utils.is_Uuid(p_sig_id) THEN
+         raise_Technical_Error('MI_0055_INVALID_SIG_ID', 'sig_id must be a valid UUID');
+      END IF;
+
+      IF p_sig_dt IS NULL THEN
+         raise_Technical_Error('MI_0055_SIG_DT_REQUIRED', 'sig_dt is required');
+      END IF;
+
+      SELECT CASE WHEN p_sig_payload IS JSON STRICT THEN 1 ELSE 0 END
+        INTO l_is_json
+        FROM DUAL;
+
+      IF l_is_json = 0 THEN
+         raise_Technical_Error('MI_0055_INVALID_PAYLOAD', 'payload must be valid JSON');
+      END IF;
+
+      l_sig_id := LOWER(TRIM(p_sig_id));
+
+      IF exists_Signal(l_sig_id) THEN
+         return_Duplicate;
+         RETURN;
+      END IF;
+
+      MI_Transaction.create_Savepoint(l_savepoint);
+
+      l_result := MI_Request_Api.create_Request(
+         p_inf_id        => cInf55,
+         p_status_cd     => MI_Request_Api.STATUS_NEW,
+         p_parent_req_id => NULL
+      );
+
+      IF MI_ResultCtx.is_Failed(l_result) THEN
+         MI_ResultCtx.raise_Error(
+            MI_ResultCtx.wrap_Exception(
+               p_cause => l_result,
+               p_code  => 'MI_0055_REQUEST_HEADER_FAILED',
+               p_info  => 'Не удалось создать MI_REQ для исходящего сигнала 55'
+            )
+         );
+      END IF;
+
+      l_req_id := MI_ResultCtx.result_Number(l_result, 'req_id');
+
+      IF l_req_id IS NULL THEN
+         raise_Technical_Error('MI_0055_REQUEST_ID_MISSING', 'MI_Request_Api.create_Request returned NULL req_id');
+      END IF;
+
+      l_log.context(
+         p_inf_id         => cInf55,
+         p_req_id         => l_req_id,
+         p_correlation_id => MI_ResultCtx.result_Value(l_result, 'correlation_id')
+      );
+
+      INSERT INTO MI_0054 (
+         EXTERNAL_UUID,
+         REQ_ID,
+         SIG_TYPE_ID,
+         SIG_ID,
+         SIG_DT,
+         SIG_PARENT_ID,
+         PAYLOAD
+      )
+      VALUES (
+         MI_Utils.uuid_V7,
+         l_req_id,
+         LOWER(TRIM(p_sig_type_id)),
+         l_sig_id,
+         p_sig_dt,
+         NULL,
+         p_sig_payload
+      )
+      RETURNING ITM_ID INTO l_itm_id;
+
+      l_log.context(
+         p_inf_id         => cInf55,
+         p_req_id         => l_req_id,
+         p_itm_id         => l_itm_id,
+         p_correlation_id => MI_ResultCtx.result_Value(l_result, 'correlation_id')
+      );
+      l_log.info('Outgoing signal registered', 'create');
+
+      p_req_id   := l_req_id;
+      p_ret_code := RET_OK;
+      p_ret_info := 'MI_0055_SIGNAL_REGISTERED';
+
+   EXCEPTION
+      WHEN OTHERS THEN
+         l_sqlcode := SQLCODE;
+         l_result := MI_ResultCtx.from_Exception(
+            p_sqlcode => l_sqlcode,
+            p_sqlerrm => SQLERRM,
+            p_code    => 'MI_0055_REGISTRATION_FAILED',
+            p_info    => 'Не удалось зарегистрировать исходящий сигнал 55'
+         );
+
+         p_req_id := NULL;
+
+         BEGIN
+            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
+         EXCEPTION
+            WHEN MI_Transaction.savepoint_Failed_Exc THEN
+               return_Failure;
+               RAISE;
+         END;
+
+         -- После ожидания конкурентной вставки индекс даёт ORA-00001.
+         IF l_sqlcode = -1 AND exists_Signal(l_sig_id) THEN
+            return_Duplicate;
+         ELSE
+            return_Failure;
+         END IF;
+   END create_Signal_Request;
+
 
    /* Ответ на ранее полученный сигнал */
    PROCEDURE apply_Signal_Response (
