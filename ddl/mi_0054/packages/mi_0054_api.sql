@@ -2,13 +2,16 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.3} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.3} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
       RETURN VARCHAR2;
       
-   /* */
+   /*
+      При ошибке входных данных возвращает -1, диагностический код
+      и NULL в p_req_id/p_itm_id до регистрации запроса.
+   */
    PROCEDURE apply_Signal_Received (
 
       p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
@@ -28,6 +31,22 @@ create or replace package mi_0054_api is
       p_ret_info         OUT VARCHAR2
    );
    
+   /*
+      Регистрирует самостоятельный сигнал 55 в автономной транзакции.
+      После фиксации MI_REQ и MI_0054 отправляет запрос через Multi-Bus.
+      При ошибке отправки p_req_id содержит ID зарегистрированного сигнала.
+   */
+   PROCEDURE create_Signal_Request (
+      p_sig_type_id IN  MI_0054.SIG_TYPE_ID%TYPE,
+      p_sig_id      IN  MI_0054.SIG_ID%TYPE,
+      p_sig_dt      IN  MI_0054.SIG_DT%TYPE,
+      p_sig_payload IN  MI_0054.PAYLOAD%TYPE,
+      p_req_id      OUT MI_REQ.REQ_ID%TYPE,
+      p_ret_code    OUT NUMBER,
+      p_ret_info    OUT VARCHAR2
+   );
+
+
    /*
       Регистрирует ответ 56 в статусе NEW, фиксирует транзакцию и вызывает Multi-Bus.
       Вызывающая сторона выделяет отдельную транзакцию для этой процедуры.
@@ -174,8 +193,6 @@ create or replace package body mi_0054_api is
       l_item_uuid           MI_0054.EXTERNAL_UUID%TYPE;
       l_correlation_id      MI_REQ.CORRELATION_ID%TYPE;
 
-      l_payload_Size        NUMERIC;
-
       l_sig_Ret             NUMERIC;
       l_sig_Err             VARCHAR2(32767);
 
@@ -276,74 +293,39 @@ create or replace package body mi_0054_api is
 
       l_log.enter_f (
          p_function_name => 'apply_Signal_Received',
-         p_message_text  => 'sigType_Id=' || p_sig_Type_Id || ', sig_Id=' || p_sig_Id
+         p_message_text  => 'sigType_Id=' || SUBSTR(p_sig_Type_Id, 1, 36)
+                            || ', sig_Id=' || SUBSTR(p_sig_Id, 1, 36)
       );
 
-      /* Проверяем transport contract до любого DML. */
-      IF l_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_message_uuid)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_MESSAGE_UUID',
-            p_info => 'SIGNAL_RECEIVED.message_uuid must be a valid UUID'
-         );
+      /* Ожидаемые ошибки входного сообщения возвращаем до регистрации. */
+      IF l_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_message_uuid) THEN
+         p_ret_info := 'MI_0054_INVALID_MESSAGE_UUID: SIGNAL_RECEIVED.message_uuid must be a valid UUID';
+      ELSIF l_original_req_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_original_req_uuid) THEN
+         p_ret_info := 'MI_0054_INVALID_ORIGINAL_UUID: SIGNAL_RECEIVED.original_request_uuid must be a valid UUID';
+      ELSIF l_input_correlation IS NOT NULL AND NOT MI_Utils.is_Uuid(l_input_correlation) THEN
+         p_ret_info := 'MI_0054_INVALID_CORRELATION_UUID: SIGNAL_RECEIVED.correlation_id must be a valid UUID';
+      ELSIF NOT MI_Utils.is_Uuid(p_sig_Type_Id) THEN
+         p_ret_info := 'MI_0054_INVALID_SIG_TYPE_ID: SIGNAL_RECEIVED.sigType_ID must be a valid UUID';
+      ELSIF NOT MI_Utils.is_Uuid(p_sig_Id) THEN
+         p_ret_info := 'MI_0054_INVALID_SIG_ID: SIGNAL_RECEIVED.sig_ID must be a valid UUID';
+      ELSIF p_sig_Dt IS NULL THEN
+         p_ret_info := 'MI_0054_SIG_DT_REQUIRED: SIGNAL_RECEIVED.sig_Dt must not be NULL';
+      ELSIF p_sig_payload IS NULL THEN
+         p_ret_info := 'MI_0054_PAYLOAD_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
+      ELSIF DBMS_LOB.getlength(p_sig_payload) = 0 THEN
+         p_ret_info := 'MI_0054_FILE_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
       END IF;
 
-      IF l_original_req_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_original_req_uuid)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_ORIGINAL_UUID',
-            p_info => 'SIGNAL_RECEIVED.original_request_uuid must be a valid UUID'
+      IF p_ret_info IS NOT NULL THEN
+         l_log.warn(p_ret_info, 'validation');
+         l_log.exit_f(
+            p_function_name => 'apply_Signal_Received',
+            p_message_text  => p_ret_info
          );
-      END IF;
-
-      IF l_input_correlation IS NOT NULL AND NOT MI_Utils.is_Uuid(l_input_correlation)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_CORRELATION_UUID',
-            p_info => 'SIGNAL_RECEIVED.correlation_id must be a valid UUID'
-         );
-      END IF;
-
-      IF p_sig_Type_Id IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Type_Id)
-      THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_INVALID_SIG_TYPE_ID',
-            p_info => 'SIGNAL_RECEIVED.sigType_ID must be a valid UUID'
-         );
-      END IF;
-
-      IF p_sig_Id IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Id)
-      THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_INVALID_SIG_ID',
-            p_info => 'SIGNAL_RECEIVED.sig_ID must be a valid UUID'
-         );
+         RETURN;
       END IF;
 
       l_sig_id := MI_Utils.normalyze_Uuid(p_sig_Id);
-
-      IF p_sig_Dt IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_SIG_DT_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.sig_Dt must not be NULL'
-         );
-      END IF;
-
-      IF p_sig_payload IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_PAYLOAD_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
-         );
-      END IF;
-
-      l_payload_Size := DBMS_LOB.getlength(p_sig_payload);
-
-      IF l_payload_Size = 0 THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_FILE_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
-         );
-      END IF;
 
       IF MI_Request_Api.exists_Original_Request( cInf54, l_original_req_uuid ) THEN
          
@@ -549,6 +531,206 @@ create or replace package body mi_0054_api is
          
    end apply_Signal_Received;
    
+
+   /* Самостоятельный исходящий сигнал. */
+   PROCEDURE create_Signal_Request (
+      p_sig_type_id IN  MI_0054.SIG_TYPE_ID%TYPE,
+      p_sig_id      IN  MI_0054.SIG_ID%TYPE,
+      p_sig_dt      IN  MI_0054.SIG_DT%TYPE,
+      p_sig_payload IN  MI_0054.PAYLOAD%TYPE,
+      p_req_id      OUT MI_REQ.REQ_ID%TYPE,
+      p_ret_code    OUT NUMBER,
+      p_ret_info    OUT VARCHAR2
+   )
+   IS
+      PRAGMA AUTONOMOUS_TRANSACTION;
+
+      l_sig_id       MI_0054.SIG_ID%TYPE;
+      l_req_id       MI_REQ.REQ_ID%TYPE;
+      l_itm_id       MI_0054.ITM_ID%TYPE;
+      l_is_json      PLS_INTEGER;
+      l_sqlcode      PLS_INTEGER;
+      l_is_duplicate BOOLEAN := FALSE;
+      l_result       MI_ResultCtx.exec_Result_t;
+      l_log          MI_Logger_T := g_log;
+
+      PROCEDURE return_Duplicate
+      IS
+      BEGIN
+         p_ret_code := RET_FAIL;
+         p_ret_info := 'MI_0055_DUPLICATE_SIGNAL: signal already registered; sig_id=' || l_sig_id;
+         l_log.context(p_inf_id => cInf55);
+         l_log.warn(p_ret_info, 'duplicate_signal');
+      END return_Duplicate;
+
+      PROCEDURE export_Result(p_code IN NUMBER)
+      IS
+         l_delivery_outcome VARCHAR2(2000);
+         l_retry_safe       VARCHAR2(2000);
+         l_delivery_info    VARCHAR2(100 CHAR);
+      BEGIN
+         MI_ResultCtx.export_Jdbc_Result(l_result, RET_OK, RET_FAIL, p_ret_code, p_ret_info);
+         p_ret_code := p_code;
+
+         l_delivery_outcome := MI_ResultCtx.result_Value(l_result, 'delivery_outcome');
+         l_retry_safe := MI_ResultCtx.result_Value(l_result, 'retry_safe');
+         l_delivery_info :=
+              CASE WHEN l_delivery_outcome IS NOT NULL
+                   THEN '; delivery_outcome=' || SUBSTR(l_delivery_outcome, 1, 32) END
+           || CASE WHEN l_retry_safe IS NOT NULL
+                   THEN '; retry_safe=' || SUBSTR(l_retry_safe, 1, 16) END;
+
+         IF l_delivery_info IS NOT NULL THEN
+            p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
+         END IF;
+      END export_Result;
+   BEGIN
+      p_req_id   := NULL;
+      p_ret_code := RET_FAIL;
+      p_ret_info := NULL;
+
+      l_log.context(p_inf_id => cInf55);
+
+      IF NOT MI_Utils.is_Uuid(p_sig_type_id) THEN
+         raise_Technical_Error('MI_0055_INVALID_SIG_TYPE_ID', 'sig_type_id must be a valid UUID');
+      END IF;
+
+      IF NOT MI_Utils.is_Uuid(p_sig_id) THEN
+         raise_Technical_Error('MI_0055_INVALID_SIG_ID', 'sig_id must be a valid UUID');
+      END IF;
+
+      IF p_sig_dt IS NULL THEN
+         raise_Technical_Error('MI_0055_SIG_DT_REQUIRED', 'sig_dt is required');
+      END IF;
+
+      SELECT CASE WHEN p_sig_payload IS JSON STRICT THEN 1 ELSE 0 END
+        INTO l_is_json
+        FROM DUAL;
+
+      IF l_is_json = 0 THEN
+         raise_Technical_Error('MI_0055_INVALID_PAYLOAD', 'payload must be valid JSON');
+      END IF;
+
+      l_sig_id := MI_Utils.normalyze_Uuid(p_sig_id);
+
+      IF exists_Signal(l_sig_id) THEN
+         return_Duplicate;
+         ROLLBACK;
+         RETURN;
+      END IF;
+
+      l_result := MI_Request_Api.create_Request(
+         p_inf_id        => cInf55,
+         p_status_cd     => MI_Request_Api.STATUS_NEW,
+         p_parent_req_id => NULL
+      );
+
+      IF MI_ResultCtx.is_Failed(l_result) THEN
+         MI_ResultCtx.raise_Error(
+            MI_ResultCtx.wrap_Exception(
+               p_cause => l_result,
+               p_code  => 'MI_0055_REQUEST_HEADER_FAILED',
+               p_info  => 'Не удалось создать MI_REQ для исходящего сигнала 55'
+            )
+         );
+      END IF;
+
+      l_req_id := MI_ResultCtx.result_Number(l_result, 'req_id');
+
+      IF l_req_id IS NULL THEN
+         raise_Technical_Error('MI_0055_REQUEST_ID_MISSING', 'MI_Request_Api.create_Request returned NULL req_id');
+      END IF;
+
+      l_log.context(
+         p_inf_id         => cInf55,
+         p_req_id         => l_req_id,
+         p_correlation_id => MI_ResultCtx.result_Value(l_result, 'correlation_id')
+      );
+
+      INSERT INTO MI_0054 (
+         EXTERNAL_UUID,
+         REQ_ID,
+         SIG_TYPE_ID,
+         SIG_ID,
+         SIG_DT,
+         SIG_PARENT_ID,
+         PAYLOAD
+      )
+      VALUES (
+         MI_Utils.uuid_V7,
+         l_req_id,
+         MI_Utils.normalyze_Uuid(p_sig_type_id),
+         l_sig_id,
+         p_sig_dt,
+         NULL,
+         p_sig_payload
+      )
+      RETURNING ITM_ID INTO l_itm_id;
+
+      l_log.context(
+         p_inf_id         => cInf55,
+         p_req_id         => l_req_id,
+         p_itm_id         => l_itm_id,
+         p_correlation_id => MI_ResultCtx.result_Value(l_result, 'correlation_id')
+      );
+      l_log.info('Outgoing signal registered', 'create');
+
+      -- XXL читает обе строки из отдельной сессии по REQ_ID.
+      COMMIT;
+      p_req_id := l_req_id;
+
+      MI_MBus.send_Request(p_req_id => p_req_id, p_result => l_result);
+
+      IF MI_ResultCtx.is_Success(l_result)
+         AND l_result.result_code IN (
+            'SEND_PUBLISHED',
+            MI_MBus.RESULT_ALREADY_SENT,
+            MI_MBus.RESULT_ALREADY_COMPLETED
+         )
+      THEN
+         export_Result(RET_OK);
+         COMMIT;
+      ELSE
+         export_Result(RET_FAIL);
+         ROLLBACK;
+      END IF;
+
+   EXCEPTION
+      WHEN OTHERS THEN
+         l_sqlcode := SQLCODE;
+         l_result := MI_ResultCtx.from_Exception(
+            p_sqlcode => l_sqlcode,
+            p_sqlerrm => SQLERRM,
+            p_code    => CASE WHEN p_req_id IS NULL THEN 'MI_0055_REGISTRATION_FAILED'
+                              ELSE 'MI_0055_SEND_FAILED' END,
+            p_info    => CASE WHEN p_req_id IS NULL THEN 'Не удалось зарегистрировать исходящий сигнал 55'
+                              ELSE 'Не удалось подтвердить отправку исходящего сигнала 55' END
+         );
+
+         -- Индекс завершает конкурентный INSERT ошибкой ORA-00001.
+         IF p_req_id IS NULL AND l_sqlcode = -1 THEN
+            l_is_duplicate := exists_Signal(l_sig_id);
+         END IF;
+
+         IF l_is_duplicate THEN
+            return_Duplicate;
+         ELSE
+            IF p_req_id IS NOT NULL THEN
+               MI_ResultCtx.put_Parameter(l_result, 'delivery_outcome', 'UNKNOWN');
+               MI_ResultCtx.put_Parameter(l_result, 'retry_safe', '0');
+            END IF;
+
+            export_Result(RET_FAIL);
+            l_log.error(
+               p_message_text => 'create_Signal_Request failed',
+               p_action_code  => CASE WHEN p_req_id IS NULL THEN 'create' ELSE 'send' END,
+               p_details_text => TO_CLOB(p_ret_info) || CHR(10) || l_result.cause_details
+            );
+         END IF;
+
+         ROLLBACK;
+   END create_Signal_Request;
+
 
    /* Ответ на ранее полученный сигнал */
    PROCEDURE apply_Signal_Response (

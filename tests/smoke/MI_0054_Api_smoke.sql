@@ -11,6 +11,9 @@ DECLARE
    l_other_sig_id   MI_0054.SIG_ID%TYPE := 'ef' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := 'ab' || SUBSTR(MI_Utils.uuid_V7, 3);
    l_correlation_id MI_REQ.CORRELATION_ID%TYPE := 'cd' || SUBSTR(MI_Utils.uuid_V7, 3);
+   l_rejected_uuid  MI_REQ.ORIGINAL_REQ_UUID%TYPE := MI_Utils.uuid_V7;
+   l_rejected_sig   MI_0054.SIG_ID%TYPE := MI_Utils.uuid_V7;
+   l_empty_payload  CLOB;
    l_payload        CLOB := TO_CLOB('{"fixture":true}');
    l_result         MI_ResultCtx.exec_Result_t;
    l_parent_req_id  MI_REQ.REQ_ID%TYPE;
@@ -29,10 +32,12 @@ DECLARE
       END IF;
    END assert_True;
 
-   PROCEDURE assert_Duplicate(
+   PROCEDURE assert_Receive_Rejected(
       p_original_req_uuid IN VARCHAR2,
       p_sig_id            IN VARCHAR2,
-      p_duplicate_key     IN VARCHAR2
+      p_payload           IN CLOB,
+      p_expected_code     IN VARCHAR2,
+      p_duplicate_key     IN VARCHAR2 DEFAULT NULL
    )
    IS
    BEGIN
@@ -43,7 +48,7 @@ DECLARE
          p_sig_type_id       => c_sig_type,
          p_sig_id            => p_sig_id,
          p_sig_dt            => SYSTIMESTAMP,
-         p_sig_payload       => l_payload,
+         p_sig_payload       => p_payload,
          p_req_id            => l_req_id,
          p_itm_id            => l_itm_id,
          p_ret_code          => l_ret_code,
@@ -52,11 +57,11 @@ DECLARE
 
       assert_True(
          l_ret_code = -1 AND l_req_id IS NULL AND l_itm_id IS NULL
-         AND INSTR(l_ret_info, 'MI_0054_DUPLICATE_REQUEST:') = 1
-         AND INSTR(l_ret_info, '"' || p_duplicate_key || '"') > 0,
-         'expected duplicate for ' || p_duplicate_key || ', got ' || l_ret_info
+         AND INSTR(l_ret_info, p_expected_code || ':') = 1
+         AND (p_duplicate_key IS NULL OR INSTR(l_ret_info, '"' || p_duplicate_key || '"') > 0),
+         'expected ' || p_expected_code || ', got ' || l_ret_info
       );
-   END assert_Duplicate;
+   END assert_Receive_Rejected;
 
    PROCEDURE assert_Response_Rejected(
       p_parent_id     IN VARCHAR2,
@@ -83,6 +88,22 @@ DECLARE
 
 BEGIN
    SAVEPOINT mi_0054_smoke;
+
+   assert_Receive_Rejected(l_rejected_uuid, l_rejected_sig, NULL, 'MI_0054_PAYLOAD_REQUIRED');
+   DBMS_LOB.createtemporary(l_empty_payload, FALSE, DBMS_LOB.CALL);
+   assert_Receive_Rejected(l_rejected_uuid, l_rejected_sig, l_empty_payload, 'MI_0054_FILE_REQUIRED');
+   DBMS_LOB.freetemporary(l_empty_payload);
+
+   SELECT COUNT(*) INTO l_count
+     FROM MI_REQ
+    WHERE INF_ID = 54
+      AND ORIGINAL_REQ_UUID = l_rejected_uuid;
+   assert_True(l_count = 0, 'invalid payload registered a request');
+
+   SELECT COUNT(*) INTO l_count
+     FROM MI_0054
+    WHERE SIG_ID = l_rejected_sig;
+   assert_True(l_count = 0, 'invalid payload registered a signal');
 
    l_result := MI_Request_Api.create_Request(
       p_inf_id            => 54,
@@ -120,8 +141,12 @@ BEGIN
 
    UPDATE MI_0054 SET SIG_PARENT_ID = l_other_sig_id WHERE REQ_ID = l_parent_req_id;
 
-   assert_Duplicate(l_original_uuid, MI_Utils.uuid_V7, 'original_req_uuid');
-   assert_Duplicate(MI_Utils.uuid_V7, l_parent_sig_id, 'sig_Id');
+   assert_Receive_Rejected(
+      l_original_uuid, MI_Utils.uuid_V7, l_payload, 'MI_0054_DUPLICATE_REQUEST', 'original_req_uuid'
+   );
+   assert_Receive_Rejected(
+      MI_Utils.uuid_V7, l_parent_sig_id, l_payload, 'MI_0054_DUPLICATE_REQUEST', 'sig_Id'
+   );
 
    l_result := MI_Request_Api.create_Request(
       p_inf_id            => 56,
