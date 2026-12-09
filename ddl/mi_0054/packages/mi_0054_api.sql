@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -29,9 +29,9 @@ create or replace package mi_0054_api is
    );
    
    /*
-      Регистрирует самостоятельный исходящий сигнал 55 в статусе NEW.
-      После успешного вызова бизнес-модуль фиксирует транзакцию
-      и передаёт p_req_id в MI_MBus.send_Request отдельным вызовом.
+      Регистрирует самостоятельный сигнал 55 в автономной транзакции.
+      После фиксации MI_REQ и MI_0054 отправляет запрос через Multi-Bus.
+      При ошибке отправки p_req_id содержит ID зарегистрированного сигнала.
    */
    PROCEDURE create_Signal_Request (
       p_sig_type_id IN  MI_0054.SIG_TYPE_ID%TYPE,
@@ -577,14 +577,16 @@ create or replace package body mi_0054_api is
       p_ret_info    OUT VARCHAR2
    )
    IS
-      l_sig_id     MI_0054.SIG_ID%TYPE;
-      l_req_id     MI_REQ.REQ_ID%TYPE;
-      l_itm_id     MI_0054.ITM_ID%TYPE;
-      l_savepoint  DCL.T_Name;
-      l_is_json    PLS_INTEGER;
-      l_sqlcode    PLS_INTEGER;
-      l_result     MI_ResultCtx.exec_Result_t;
-      l_log        MI_Logger_T := g_log;
+      PRAGMA AUTONOMOUS_TRANSACTION;
+
+      l_sig_id       MI_0054.SIG_ID%TYPE;
+      l_req_id       MI_REQ.REQ_ID%TYPE;
+      l_itm_id       MI_0054.ITM_ID%TYPE;
+      l_is_json      PLS_INTEGER;
+      l_sqlcode      PLS_INTEGER;
+      l_is_duplicate BOOLEAN := FALSE;
+      l_result       MI_ResultCtx.exec_Result_t;
+      l_log          MI_Logger_T := g_log;
 
       PROCEDURE return_Duplicate
       IS
@@ -595,18 +597,27 @@ create or replace package body mi_0054_api is
          l_log.warn(p_ret_info, 'duplicate_signal');
       END return_Duplicate;
 
-      PROCEDURE return_Failure
+      PROCEDURE export_Result(p_code IN NUMBER)
       IS
+         l_delivery_outcome VARCHAR2(2000);
+         l_retry_safe       VARCHAR2(2000);
+         l_delivery_info    VARCHAR2(100 CHAR);
       BEGIN
          MI_ResultCtx.export_Jdbc_Result(l_result, RET_OK, RET_FAIL, p_ret_code, p_ret_info);
-         p_ret_code := RET_FAIL;
+         p_ret_code := p_code;
 
-         l_log.error(
-            p_message_text => 'create_Signal_Request failed',
-            p_action_code  => 'create',
-            p_details_text => TO_CLOB(p_ret_info) || CHR(10) || l_result.cause_details
-         );
-      END return_Failure;
+         l_delivery_outcome := MI_ResultCtx.result_Value(l_result, 'delivery_outcome');
+         l_retry_safe := MI_ResultCtx.result_Value(l_result, 'retry_safe');
+         l_delivery_info :=
+              CASE WHEN l_delivery_outcome IS NOT NULL
+                   THEN '; delivery_outcome=' || SUBSTR(l_delivery_outcome, 1, 32) END
+           || CASE WHEN l_retry_safe IS NOT NULL
+                   THEN '; retry_safe=' || SUBSTR(l_retry_safe, 1, 16) END;
+
+         IF l_delivery_info IS NOT NULL THEN
+            p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
+         END IF;
+      END export_Result;
    BEGIN
       p_req_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -638,10 +649,9 @@ create or replace package body mi_0054_api is
 
       IF exists_Signal(l_sig_id) THEN
          return_Duplicate;
+         ROLLBACK;
          RETURN;
       END IF;
-
-      MI_Transaction.create_Savepoint(l_savepoint);
 
       l_result := MI_Request_Api.create_Request(
          p_inf_id        => cInf55,
@@ -699,9 +709,25 @@ create or replace package body mi_0054_api is
       );
       l_log.info('Outgoing signal registered', 'create');
 
-      p_req_id   := l_req_id;
-      p_ret_code := RET_OK;
-      p_ret_info := 'MI_0055_SIGNAL_REGISTERED';
+      -- XXL читает обе строки из отдельной сессии по REQ_ID.
+      COMMIT;
+      p_req_id := l_req_id;
+
+      MI_MBus.send_Request(p_req_id => p_req_id, p_result => l_result);
+
+      IF MI_ResultCtx.is_Success(l_result)
+         AND l_result.result_code IN (
+            'SEND_PUBLISHED',
+            MI_MBus.RESULT_ALREADY_SENT,
+            MI_MBus.RESULT_ALREADY_COMPLETED
+         )
+      THEN
+         export_Result(RET_OK);
+         COMMIT;
+      ELSE
+         export_Result(RET_FAIL);
+         ROLLBACK;
+      END IF;
 
    EXCEPTION
       WHEN OTHERS THEN
@@ -709,26 +735,34 @@ create or replace package body mi_0054_api is
          l_result := MI_ResultCtx.from_Exception(
             p_sqlcode => l_sqlcode,
             p_sqlerrm => SQLERRM,
-            p_code    => 'MI_0055_REGISTRATION_FAILED',
-            p_info    => 'Не удалось зарегистрировать исходящий сигнал 55'
+            p_code    => CASE WHEN p_req_id IS NULL THEN 'MI_0055_REGISTRATION_FAILED'
+                              ELSE 'MI_0055_SEND_FAILED' END,
+            p_info    => CASE WHEN p_req_id IS NULL THEN 'Не удалось зарегистрировать исходящий сигнал 55'
+                              ELSE 'Не удалось подтвердить отправку исходящего сигнала 55' END
          );
 
-         p_req_id := NULL;
+         -- Индекс завершает конкурентный INSERT ошибкой ORA-00001.
+         IF p_req_id IS NULL AND l_sqlcode = -1 THEN
+            l_is_duplicate := exists_Signal(l_sig_id);
+         END IF;
 
-         BEGIN
-            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
-         EXCEPTION
-            WHEN MI_Transaction.savepoint_Failed_Exc THEN
-               return_Failure;
-               RAISE;
-         END;
-
-         -- После ожидания конкурентной вставки индекс даёт ORA-00001.
-         IF l_sqlcode = -1 AND exists_Signal(l_sig_id) THEN
+         IF l_is_duplicate THEN
             return_Duplicate;
          ELSE
-            return_Failure;
+            IF p_req_id IS NOT NULL THEN
+               MI_ResultCtx.put_Parameter(l_result, 'delivery_outcome', 'UNKNOWN');
+               MI_ResultCtx.put_Parameter(l_result, 'retry_safe', '0');
+            END IF;
+
+            export_Result(RET_FAIL);
+            l_log.error(
+               p_message_text => 'create_Signal_Request failed',
+               p_action_code  => CASE WHEN p_req_id IS NULL THEN 'create' ELSE 'send' END,
+               p_details_text => TO_CLOB(p_ret_info) || CHR(10) || l_result.cause_details
+            );
          END IF;
+
+         ROLLBACK;
    END create_Signal_Request;
 
 

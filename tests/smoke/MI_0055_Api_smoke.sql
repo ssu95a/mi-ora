@@ -3,8 +3,6 @@
 SET SERVEROUTPUT ON SIZE UNLIMITED
 WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
-VARIABLE mi0055_req_id NUMBER
-
 DECLARE
    c_sig_type_id CONSTANT MI_0054.SIG_TYPE_ID%TYPE := '65365cdb-243e-4feb-a759-f8f133e3df58';
    l_sig_id      MI_0054.SIG_ID%TYPE := 'ab' || SUBSTR(MI_Utils.uuid_V7, 3);
@@ -41,6 +39,8 @@ BEGIN
       || '  "sig_dt": "' || TO_CHAR(l_sig_dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM') || '"' || CHR(10)
       || '}');
 
+   SAVEPOINT mi_0055_caller;
+
    MI_0054_Api.create_Signal_Request(
       p_sig_type_id => UPPER(c_sig_type_id),
       p_sig_id      => l_sig_id,
@@ -51,14 +51,20 @@ BEGIN
       p_ret_info    => l_ret_info
    );
 
-   assert_True(l_ret_code = 0 AND l_req_id IS NOT NULL, 'registration failed: ' || l_ret_info);
+   assert_True(
+      l_ret_code = 0 AND l_req_id IS NOT NULL AND INSTR(l_ret_info, 'SEND_PUBLISHED:') = 1,
+      'expected SEND_PUBLISHED, REQ_ID=' || l_req_id || ', result=' || l_ret_info
+   );
+
+   -- The caller can still roll back to its savepoint after the procedure publishes.
+   ROLLBACK TO mi_0055_caller;
 
    SELECT COUNT(*) INTO l_count
      FROM MI_REQ r
      JOIN MI_0054 i ON i.REQ_ID = r.REQ_ID
     WHERE r.REQ_ID = l_req_id
       AND r.INF_ID = 55
-      AND r.STATUS_CD = MI_Request_Api.STATUS_NEW
+      AND r.STATUS_CD IN (MI_Request_Api.STATUS_SENT, MI_Request_Api.STATUS_DONE)
       AND r.PARENT_REQ_ID IS NULL
       AND i.SIG_PARENT_ID IS NULL
       AND i.SIG_ID = l_sig_id
@@ -89,28 +95,6 @@ BEGIN
    SELECT COUNT(*) INTO l_count FROM MI_0054 WHERE LOWER(TRIM(SIG_ID)) = l_sig_id;
    assert_True(l_count = 1, 'duplicate left an extra signal');
 
-   :mi0055_req_id := l_req_id;
-   DBMS_OUTPUT.PUT_LINE('REGISTERED_REQ_ID=' || l_req_id);
-END;
-/
-
-COMMIT;
-
-DECLARE
-   l_result   MI_ResultCtx.exec_Result_t;
-   l_ret_code NUMBER;
-   l_ret_info VARCHAR2(4000);
-BEGIN
-   MI_MBus.send_Request(p_req_id => :mi0055_req_id, p_result => l_result);
-
-   IF MI_ResultCtx.is_Failed(l_result) OR NVL(l_result.result_code, '-') <> 'SEND_PUBLISHED' THEN
-      MI_ResultCtx.export_Jdbc_Result(l_result, 0, -1, l_ret_code, l_ret_info);
-      RAISE_APPLICATION_ERROR(
-         -20990, 'MI_0055 smoke: REQ_ID=' || :mi0055_req_id || ', expected SEND_PUBLISHED: '
-         || SUBSTR(l_ret_info, 1, 400)
-      );
-   END IF;
-
-   DBMS_OUTPUT.PUT_LINE('REQ_ID=' || :mi0055_req_id || ' SEND_PUBLISHED');
+   DBMS_OUTPUT.PUT_LINE('REQ_ID=' || l_req_id || ' SEND_PUBLISHED');
 END;
 /
