@@ -2,13 +2,16 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {09.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
       RETURN VARCHAR2;
       
-   /* */
+   /*
+      При ошибке входных данных возвращает -1, диагностический код
+      и NULL в p_req_id/p_itm_id до регистрации запроса.
+   */
    PROCEDURE apply_Signal_Received (
 
       p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
@@ -190,8 +193,6 @@ create or replace package body mi_0054_api is
       l_item_uuid           MI_0054.EXTERNAL_UUID%TYPE;
       l_correlation_id      MI_REQ.CORRELATION_ID%TYPE;
 
-      l_payload_Size        NUMERIC;
-
       l_sig_Ret             NUMERIC;
       l_sig_Err             VARCHAR2(32767);
 
@@ -292,74 +293,39 @@ create or replace package body mi_0054_api is
 
       l_log.enter_f (
          p_function_name => 'apply_Signal_Received',
-         p_message_text  => 'sigType_Id=' || p_sig_Type_Id || ', sig_Id=' || p_sig_Id
+         p_message_text  => 'sigType_Id=' || SUBSTR(p_sig_Type_Id, 1, 36)
+                            || ', sig_Id=' || SUBSTR(p_sig_Id, 1, 36)
       );
 
-      /* Проверяем transport contract до любого DML. */
-      IF l_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_message_uuid)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_MESSAGE_UUID',
-            p_info => 'SIGNAL_RECEIVED.message_uuid must be a valid UUID'
-         );
+      /* Ожидаемые ошибки входного сообщения возвращаем до регистрации. */
+      IF l_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_message_uuid) THEN
+         p_ret_info := 'MI_0054_INVALID_MESSAGE_UUID: SIGNAL_RECEIVED.message_uuid must be a valid UUID';
+      ELSIF l_original_req_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_original_req_uuid) THEN
+         p_ret_info := 'MI_0054_INVALID_ORIGINAL_UUID: SIGNAL_RECEIVED.original_request_uuid must be a valid UUID';
+      ELSIF l_input_correlation IS NOT NULL AND NOT MI_Utils.is_Uuid(l_input_correlation) THEN
+         p_ret_info := 'MI_0054_INVALID_CORRELATION_UUID: SIGNAL_RECEIVED.correlation_id must be a valid UUID';
+      ELSIF TRIM(p_sig_Type_Id) IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Type_Id) THEN
+         p_ret_info := 'MI_0054_INVALID_SIG_TYPE_ID: SIGNAL_RECEIVED.sigType_ID must be a valid UUID';
+      ELSIF TRIM(p_sig_Id) IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Id) THEN
+         p_ret_info := 'MI_0054_INVALID_SIG_ID: SIGNAL_RECEIVED.sig_ID must be a valid UUID';
+      ELSIF p_sig_Dt IS NULL THEN
+         p_ret_info := 'MI_0054_SIG_DT_REQUIRED: SIGNAL_RECEIVED.sig_Dt must not be NULL';
+      ELSIF p_sig_payload IS NULL THEN
+         p_ret_info := 'MI_0054_PAYLOAD_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
+      ELSIF DBMS_LOB.getlength(p_sig_payload) = 0 THEN
+         p_ret_info := 'MI_0054_FILE_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
       END IF;
 
-      IF l_original_req_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_original_req_uuid)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_ORIGINAL_UUID',
-            p_info => 'SIGNAL_RECEIVED.original_request_uuid must be a valid UUID'
+      IF p_ret_info IS NOT NULL THEN
+         l_log.warn(p_ret_info, 'validation');
+         l_log.exit_f(
+            p_function_name => 'apply_Signal_Received',
+            p_message_text  => p_ret_info
          );
-      END IF;
-
-      IF l_input_correlation IS NOT NULL AND NOT MI_Utils.is_Uuid(l_input_correlation)
-      THEN
-         raise_Technical_Error (
-            p_code => 'MI_0054_INVALID_CORRELATION_UUID',
-            p_info => 'SIGNAL_RECEIVED.correlation_id must be a valid UUID'
-         );
-      END IF;
-
-      IF p_sig_Type_Id IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Type_Id)
-      THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_INVALID_SIG_TYPE_ID',
-            p_info => 'SIGNAL_RECEIVED.sigType_ID must be a valid UUID'
-         );
-      END IF;
-
-      IF p_sig_Id IS NULL OR NOT MI_Utils.is_Uuid(p_sig_Id)
-      THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_INVALID_SIG_ID',
-            p_info => 'SIGNAL_RECEIVED.sig_ID must be a valid UUID'
-         );
+         RETURN;
       END IF;
 
       l_sig_id := LOWER(TRIM(p_sig_Id));
-
-      IF p_sig_Dt IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_SIG_DT_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.sig_Dt must not be NULL'
-         );
-      END IF;
-
-      IF p_sig_payload IS NULL THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_PAYLOAD_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
-         );
-      END IF;
-
-      l_payload_Size := DBMS_LOB.getlength(p_sig_payload);
-
-      IF l_payload_Size = 0 THEN
-         raise_Technical_Error(
-            p_code => 'MI_0054_FILE_REQUIRED',
-            p_info => 'SIGNAL_RECEIVED.payload must not be empty'
-         );
-      END IF;
 
       IF MI_Request_Api.exists_Original_Request( cInf54, l_original_req_uuid ) THEN
          
