@@ -1,9 +1,6 @@
 CREATE OR REPLACE PACKAGE MI_ResultCtx
 IS
-   PRAGMA SERIALLY_REUSABLE;
-
-
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {08.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {10.12.2026} Sulimoff$';
 
    cResult_Success CONSTANT VARCHAR2(100) := 'SUCCESS';
    cResult_Error   CONSTANT VARCHAR2(100) := 'ERROR';
@@ -43,8 +40,8 @@ IS
    /*
       Исключение-транспорт для exec_Result_t.
 
-      Структурированный результат хранится во внутреннем package state
-      и существует только в пределах текущего server call.
+      Последний структурированный результат хранится в состоянии сессии.
+      from_Exception восстанавливает его только для совпавшей ошибки.
    */
    result_Failed_Exc EXCEPTION;
 
@@ -217,8 +214,8 @@ IS
       SQLCODE/SQLERRM передаются явно, потому что вне exception handler
       SQLCODE возвращает 0.
 
-      Если p_sqlcode = cResult_Failed_Code и package содержит current result,
-      исходный structured result возвращается без потери данных.
+      Исходный structured result возвращается без потери данных, если
+      текущий ORA-20002 совпадает с ошибкой, сохранённой raise_Error.
    */
    FUNCTION from_Exception (
       p_sqlcode IN PLS_INTEGER,
@@ -250,15 +247,14 @@ END MI_ResultCtx;
 /
 CREATE OR REPLACE PACKAGE BODY MI_ResultCtx
 IS
-   PRAGMA SERIALLY_REUSABLE;
-
    /* Версия пакета в XLL - там проверяется */
    cXxl_Response_Version CONSTANT VARCHAR2(10) := '1.1';
 
    /* */
    g_exec_result exec_Result_t;
    
-   g_has_current BOOLEAN := FALSE;
+   g_has_current   BOOLEAN := FALSE;
+   g_error_message VARCHAR2(2000);
 
 
    /* */
@@ -287,13 +283,15 @@ IS
       g_exec_result.parameters.DELETE;
 
       g_has_current := FALSE;
+      g_error_message := NULL;
       
    END clear_Current;
 
 
    /* */
    PROCEDURE set_Current (
-      p_result IN exec_Result_t
+      p_result  IN exec_Result_t,
+      p_message IN VARCHAR2
    )
    IS
    BEGIN
@@ -309,6 +307,7 @@ IS
 
       g_exec_result.parameters     := p_result.parameters;
 
+      g_error_message := p_message;
       g_has_current := TRUE;
       
    END set_Current;
@@ -885,19 +884,16 @@ IS
       l_result.cause_code  := SUBSTR( l_result.cause_code,  1, 100 );
       l_result.cause_info  := SUBSTR( l_result.cause_info,  1, 2000);
 
-      set_Current(l_result);
-
       l_message := l_result.result_code;
 
       IF l_result.result_info IS NOT NULL THEN
          l_message := l_message || ': ' || l_result.result_info;
       END IF;
 
-      RAISE_APPLICATION_ERROR (
-         cResult_Failed_Code,
-         SUBSTRB(l_message || diagnostic_Suffix(l_result), 1, 2000),
-         TRUE
-      );
+      l_message := SUBSTRB(l_message || diagnostic_Suffix(l_result), 1, 2000);
+      set_Current(l_result, l_message);
+
+      RAISE_APPLICATION_ERROR(cResult_Failed_Code, l_message, TRUE);
 
    END raise_Error;
 
@@ -945,9 +941,13 @@ IS
       l_unit   VARCHAR2(4000);
    BEGIN
    
-      /* Наш transport exception: возвращаем исходный structured result. */
+      /* Один и тот же ORA-20002 могут поднимать разные пакеты. */
       IF p_sqlcode = cResult_Failed_Code
          AND g_has_current
+         AND UTL_CALL_STACK.error_depth > 0
+         AND UTL_CALL_STACK.error_number(1) = -cResult_Failed_Code
+         AND RTRIM(UTL_CALL_STACK.error_msg(1), ' ' || CHR(13) || CHR(10))
+             = RTRIM(g_error_message, ' ' || CHR(13) || CHR(10))
       THEN
          RETURN g_exec_result;
       END IF;

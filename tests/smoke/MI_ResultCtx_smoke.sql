@@ -1,6 +1,7 @@
 SET SERVEROUTPUT ON SIZE UNLIMITED
 SET FEEDBACK ON
 SET VERIFY OFF
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 
 PROMPT ============================================================
 PROMPT MI_ResultCtx smoke test
@@ -10,6 +11,7 @@ DECLARE
    l_result    MI_ResultCtx.exec_Result_t;
    l_sqlcode   PLS_INTEGER;
    l_sqlerrm   VARCHAR2(4000);
+   l_version   VARCHAR2(100);
 
    l_zero      NUMBER := 0;
    l_value     NUMBER;
@@ -75,6 +77,15 @@ DECLARE
 
 
 BEGIN
+   DBMS_OUTPUT.put_line('0. SQL context');
+
+   SELECT MI_ResultCtx.get_Version()
+     INTO l_version
+     FROM dual;
+
+   assert_Equals(l_version, MI_ResultCtx.get_Version(), 'get_Version from SQL');
+   DBMS_OUTPUT.put_line('   OK');
+
    DBMS_OUTPUT.put_line('1. success()');
 
    l_result := MI_ResultCtx.success;
@@ -179,7 +190,12 @@ BEGIN
       l_result.parameters('error_layer') := 'XXI';
       l_result.parameters('error_location') := 'SMOKE.CALLER:42';
 
-      MI_ResultCtx.raise_Error(l_result);
+      BEGIN
+         RAISE ZERO_DIVIDE;
+      EXCEPTION
+         WHEN ZERO_DIVIDE THEN
+            MI_ResultCtx.raise_Error(l_result);
+      END;
 
       fail('raise_Error() did not raise result_Failed_Exc');
 
@@ -249,6 +265,19 @@ BEGIN
             'smoke',
             'restored parameters(kind)'
          );
+   END;
+
+   -- The saved result is still present when a different package error is caught.
+   BEGIN
+      RAISE_APPLICATION_ERROR(MI_ResultCtx.cResult_Failed_Code, 'External failure');
+   EXCEPTION
+      WHEN MI_ResultCtx.result_Failed_Exc THEN
+         l_sqlcode := SQLCODE;
+         l_sqlerrm := SQLERRM;
+         l_result := MI_ResultCtx.from_Exception(l_sqlcode, l_sqlerrm);
+         assert_Equals(l_result.result_code, 'UNEXPECTED_ERROR', 'different ORA-20002 result_code');
+         assert_Equals(l_result.cause_info, l_sqlerrm, 'different ORA-20002 actual message');
+         assert_False(l_result.parameters.EXISTS('req_id'), 'different ORA-20002 did not reuse req_id');
    END;
 
    MI_ResultCtx.clear_Current;
