@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.5} {13.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.6} {13.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -195,6 +195,40 @@ IS
       RETURN l_result;
       
    END success_Result;
+
+
+   /* Формирует ошибку MI_ResultCtx с кодом RET_FAIL и известными идентификаторами. */
+   FUNCTION failure_Result (
+      p_code      IN VARCHAR2,
+      p_info      IN VARCHAR2,
+      p_details   IN CLOB                 DEFAULT NULL,
+      p_req_id    IN MI_REQ.REQ_ID%TYPE   DEFAULT NULL,
+      p_itm_id    IN MI_0600.ITM_ID%TYPE  DEFAULT NULL
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_result MI_ResultCtx.exec_Result_t;
+   BEGIN
+      l_result :=
+         MI_ResultCtx.failure(
+            p_code    => p_code,
+            p_info    => p_info,
+            p_details => p_details
+         );
+
+      l_result.parameters('ret_code') := TO_CHAR(RET_FAIL);
+
+      IF p_req_id IS NOT NULL THEN
+         l_result.parameters('req_id') := TO_CHAR(p_req_id);
+      END IF;
+
+      IF p_itm_id IS NOT NULL THEN
+         l_result.parameters('itm_id') := TO_CHAR(p_itm_id);
+      END IF;
+
+      RETURN l_result;
+
+   END failure_Result;
 
 
    /*
@@ -398,7 +432,7 @@ IS
       l_log.enter_f( p_function_name => 'create_Request', p_message_text  => 'inf_id=' || p_inf_id || ', zip=' || l_czip_name );
 
       IF p_inf_id IS NULL OR NOT is_Supported_Inf(p_inf_id) THEN
-         RETURN MI_ResultCtx.failure(
+         RETURN failure_Result(
             p_code => 'MI_0600_INVALID_INF_ID',
             p_info => 'Unsupported inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>') || '; expected 601, 602, 603, 604, 611 or 612'
          );
@@ -406,7 +440,7 @@ IS
 
       IF l_czip_name IS NULL THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_ZIP_NAME',
                p_info => 'p_czip_name must not be NULL or blank'
             );
@@ -414,7 +448,7 @@ IS
 
       IF p_bzip_data IS NULL THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_ZIP_REQUIRED',
                p_info => 'p_bzip_data must not be NULL'
             );
@@ -426,7 +460,7 @@ IS
       IF l_original_req_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_original_req_uuid)
       THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_ORIGINAL_UUID',
                p_info => 'p_original_req_uuid must be a valid UUID'
             );
@@ -435,7 +469,7 @@ IS
       IF l_message_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_message_uuid)
       THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_MESSAGE_UUID',
                p_info => 'p_message_uuid must be a valid UUID'
             );
@@ -445,7 +479,7 @@ IS
 
       IF p_icreate_type IS NULL OR p_icreate_type NOT IN (0, 1) THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_CREATE_TYPE',
                p_info => 'p_icreate_type must be 0 or 1'
             );
@@ -453,7 +487,7 @@ IS
 
       IF p_izip_size < 0 THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_ZIP_SIZE',
                p_info => 'p_izip_size must not be negative'
             );
@@ -461,7 +495,7 @@ IS
 
       IF p_izip_files_count < 0 THEN
          RETURN
-            MI_ResultCtx.failure(
+            failure_Result(
                p_code => 'MI_0600_INVALID_FILES_COUNT',
                p_info => 'p_izip_files_count must not be negative'
             );
