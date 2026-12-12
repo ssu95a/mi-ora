@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.4} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.5} {13.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -172,22 +172,15 @@ IS
 
 
    /*
-      Формирует успешный результат MI_ResultCtx для регистрации или повтора.
-      Добавляет числовой код, идентификаторы, UUID и признаки, которые передал
-      вызывающий метод.
+      Формирует результат регистрации или повтора для JDBC-обёртки.
    */
    FUNCTION success_Result (
       p_code             IN VARCHAR2,
       p_info             IN VARCHAR2,
       p_ret_code         IN PLS_INTEGER,
 
-      p_req_id           IN MI_REQ.REQ_ID%TYPE          DEFAULT NULL,
-      p_itm_id           IN MI_0600.ITM_ID%TYPE         DEFAULT NULL,
-      p_request_uuid     IN MI_REQ.EXTERNAL_UUID%TYPE   DEFAULT NULL,
-      p_item_uuid        IN MI_0600.EXTERNAL_UUID%TYPE  DEFAULT NULL,
-
-      p_idempotent       IN BOOLEAN                     DEFAULT NULL,
-      p_archive_updated  IN BOOLEAN                     DEFAULT NULL
+      p_req_id           IN MI_REQ.REQ_ID%TYPE,
+      p_itm_id           IN MI_0600.ITM_ID%TYPE
    )
       RETURN MI_ResultCtx.exec_Result_t
    IS
@@ -195,69 +188,13 @@ IS
    BEGIN
       l_result := MI_ResultCtx.success( p_code => p_code, p_info => p_info );
 
-      l_result.parameters('ret_code') := TO_CHAR(p_ret_code);
-
-      IF p_req_id IS NOT NULL THEN
-         l_result.parameters('req_id') := TO_CHAR(p_req_id);
-      END IF;
-
-      IF p_itm_id IS NOT NULL THEN
-         l_result.parameters('itm_id') := TO_CHAR(p_itm_id);
-      END IF;
-
-      IF p_request_uuid IS NOT NULL THEN
-         l_result.parameters('request_uuid') := MI_Utils.normalyze_Uuid(p_request_uuid);
-      END IF;
-
-      IF p_item_uuid IS NOT NULL THEN
-         l_result.parameters('item_uuid') := MI_Utils.normalyze_Uuid(p_item_uuid);
-      END IF;
-
-      IF p_idempotent IS NOT NULL THEN
-         l_result.parameters('idempotent') := MI_Utils.to_Char(p_idempotent);
-      END IF;
-
-      IF p_archive_updated IS NOT NULL THEN
-         l_result.parameters('archive_updated') := MI_Utils.to_Char(p_archive_updated);
-      END IF;
+      MI_ResultCtx.put_Number(l_result, 'ret_code', p_ret_code);
+      MI_ResultCtx.put_Number(l_result, 'req_id', p_req_id);
+      MI_ResultCtx.put_Number(l_result, 'itm_id', p_itm_id);
 
       RETURN l_result;
       
    END success_Result;
-
-
-   /* Формирует ошибку MI_ResultCtx с кодом RET_FAIL и известными идентификаторами. */
-   FUNCTION failure_Result (
-      p_code      IN VARCHAR2,
-      p_info      IN VARCHAR2,
-      p_details   IN CLOB                 DEFAULT NULL,
-      p_req_id    IN MI_REQ.REQ_ID%TYPE   DEFAULT NULL,
-      p_itm_id    IN MI_0600.ITM_ID%TYPE  DEFAULT NULL
-   )
-      RETURN MI_ResultCtx.exec_Result_t
-   IS
-      l_result MI_ResultCtx.exec_Result_t;
-   BEGIN
-      l_result :=
-         MI_ResultCtx.failure(
-            p_code    => p_code,
-            p_info    => p_info,
-            p_details => p_details
-         );
-
-      l_result.parameters('ret_code') := TO_CHAR(RET_FAIL);
-
-      IF p_req_id IS NOT NULL THEN
-         l_result.parameters('req_id') := TO_CHAR(p_req_id);
-      END IF;
-
-      IF p_itm_id IS NOT NULL THEN
-         l_result.parameters('itm_id') := TO_CHAR(p_itm_id);
-      END IF;
-
-      RETURN l_result;
-      
-   END failure_Result;
 
 
    /*
@@ -344,9 +281,9 @@ IS
 
 
    /*
-      Проверяет параметры, вычисляет недостающие метаданные и ставит точку
-      сохранения. Затем проверяет повтор доставки и уникальность имени,
-      создаёт MI_REQ, сохраняет BLOB в MI_0600 и пишет имена в MI_0600_F.
+      Проверяет параметры, вычисляет недостающие метаданные, ищет повтор
+      доставки и проверяет уникальность имени. Перед записью ставит точку
+      сохранения, затем создаёт MI_REQ, сохраняет BLOB и пишет имена файлов.
       При конфликте откатывает свои изменения и для 602/604/612 повторно
       ищет зарегистрированную доставку. Если повтор не найден, возвращает
       код ошибки либо поднимает ORA-20022 при конфликте имени.
@@ -356,14 +293,14 @@ IS
       
       p_czip_name             IN MI_0600.CZIP_NAME%TYPE,
       p_bzip_data             IN MI_0600.BZIP_DATA%TYPE,
-      p_izip_size             IN MI_0600.IZIP_SIZE%TYPE        DEFAULT NULL,
-      p_izip_files_count      IN MI_0600.IZIP_FILES_COUNT%TYPE DEFAULT NULL,
-      p_file_names            IN SYS.ODCIVARCHAR2LIST          DEFAULT NULL,
+      p_izip_size             IN MI_0600.IZIP_SIZE%TYPE,
+      p_izip_files_count      IN MI_0600.IZIP_FILES_COUNT%TYPE,
+      p_file_names            IN SYS.ODCIVARCHAR2LIST,
 
-      p_original_req_uuid     IN MI_REQ.ORIGINAL_REQ_UUID%TYPE DEFAULT NULL,
-      p_message_uuid          IN MI_REQ.MESSAGE_UUID%TYPE      DEFAULT NULL,
-      p_ctaxreq_id            IN MI_REQ.CTAXREQ_ID%TYPE        DEFAULT NULL,
-      p_icreate_type          IN MI_0600.ICREATE_TYPE%TYPE     DEFAULT 0
+      p_original_req_uuid     IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
+      p_message_uuid          IN MI_REQ.MESSAGE_UUID%TYPE,
+      p_ctaxreq_id            IN MI_REQ.CTAXREQ_ID%TYPE,
+      p_icreate_type          IN MI_0600.ICREATE_TYPE%TYPE
    )
       RETURN MI_ResultCtx.exec_Result_t
    IS
@@ -373,10 +310,8 @@ IS
 
       l_req_id             MI_REQ.REQ_ID%TYPE;
       l_itm_id             MI_0600.ITM_ID%TYPE;
-      l_request_uuid       MI_REQ.EXTERNAL_UUID%TYPE;
       l_item_uuid          MI_0600.EXTERNAL_UUID%TYPE;
       l_correlation_id     MI_REQ.CORRELATION_ID%TYPE;
-      l_status_cd          MI_REQ.STATUS_CD%TYPE;
       l_original_req_uuid  VARCHAR2(32767);
       l_message_uuid       VARCHAR2(32767);
       l_delivery_uuid      VARCHAR2(36);
@@ -393,53 +328,38 @@ IS
 
       /*
          Ищет уже зарегистрированный запрос по INF_ID и нормализованному
-         UUID доставки. Читает связанный элемент MI_0600 и заполняет l_result
-         с RET_EXISTS. Если нашёлся только MI_REQ, идентификатор элемента пуст.
+         UUID доставки вместе со связанным элементом MI_0600. Заполняет
+         l_result с RET_EXISTS. Если нашёлся только MI_REQ, ITM_ID пуст.
       */
       FUNCTION find_Responder_Duplicate
          RETURN BOOLEAN
       IS
       BEGIN
-         IF l_delivery_uuid IS NULL THEN
+         IF l_delivery_uuid IS NULL OR NOT is_Responder_Inf(p_inf_id) THEN
             RETURN FALSE;
          END IF;
 
          BEGIN
-            SELECT REQ_ID,
-                   EXTERNAL_UUID,
-                   CORRELATION_ID,
-                   STATUS_CD
+            SELECT r.REQ_ID,
+                   i.ITM_ID,
+                   r.CORRELATION_ID
               INTO l_req_id,
-                   l_request_uuid,
-                   l_correlation_id,
-                   l_status_cd
-              FROM MI_REQ
-             WHERE INF_ID = p_inf_id
-               AND CASE WHEN INF_ID IN (602, 604, 612)
-                        THEN COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID)
+                   l_itm_id,
+                   l_correlation_id
+              FROM MI_REQ r
+              LEFT JOIN MI_0600 i ON i.REQ_ID = r.REQ_ID
+             WHERE r.INF_ID = p_inf_id
+               AND CASE WHEN r.INF_ID IN (602, 604, 612)
+                        THEN COALESCE(r.ORIGINAL_REQ_UUID, r.MESSAGE_UUID)
                    END = l_delivery_uuid
-               AND CASE WHEN INF_ID IN (602, 604, 612)
-                         AND COALESCE(ORIGINAL_REQ_UUID, MESSAGE_UUID) IS NOT NULL
-                        THEN INF_ID
+               AND CASE WHEN r.INF_ID IN (602, 604, 612)
+                         AND COALESCE(r.ORIGINAL_REQ_UUID, r.MESSAGE_UUID) IS NOT NULL
+                        THEN r.INF_ID
                    END = p_inf_id;
 
          EXCEPTION
             WHEN NO_DATA_FOUND THEN
                RETURN FALSE;
-         END;
-
-         BEGIN
-            SELECT ITM_ID,
-                   EXTERNAL_UUID
-              INTO l_itm_id,
-                   l_item_uuid
-              FROM MI_0600
-             WHERE REQ_ID = l_req_id;
-
-         EXCEPTION
-            WHEN NO_DATA_FOUND THEN
-               l_itm_id    := NULL;
-               l_item_uuid := NULL;
          END;
 
          l_log.context (
@@ -451,7 +371,7 @@ IS
 
          l_log.info(
             p_message_text => 'Responder request already exists',
-            p_action_code  => CASE WHEN p_original_req_uuid IS NULL
+            p_action_code  => CASE WHEN l_original_req_uuid IS NULL
                                    THEN 'duplicate_message'
                                    ELSE 'duplicate_original_request' END
          );
@@ -462,13 +382,8 @@ IS
                p_info         => 'Incoming request already exists',
                p_ret_code     => RET_EXISTS,
                p_req_id       => l_req_id,
-               p_itm_id       => l_itm_id,
-               p_request_uuid => l_request_uuid,
-               p_item_uuid    => l_item_uuid,
-               p_idempotent   => TRUE
+               p_itm_id       => l_itm_id
             );
-
-         l_result.parameters('status_cd') := TO_CHAR(l_status_cd);
 
          RETURN TRUE;
 
@@ -479,20 +394,19 @@ IS
    
       l_log.context(p_inf_id => p_inf_id);
 
+      l_czip_name := TRIM(p_czip_name);
       l_log.enter_f( p_function_name => 'create_Request', p_message_text  => 'inf_id=' || p_inf_id || ', zip=' || l_czip_name );
 
-      l_czip_name := TRIM(p_czip_name);
-
       IF p_inf_id IS NULL OR NOT is_Supported_Inf(p_inf_id) THEN
-         RETURN failure_Result( 
-            p_code => 'MI_0600_INVALID_INF_ID', 
-            p_info =>'Unsupported inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>') || '; expected 601, 602, 603, 604, 611 or 612' 
+         RETURN MI_ResultCtx.failure(
+            p_code => 'MI_0600_INVALID_INF_ID',
+            p_info => 'Unsupported inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>') || '; expected 601, 602, 603, 604, 611 or 612'
          );
       END IF;
 
       IF l_czip_name IS NULL THEN
          RETURN
-            failure_Result (
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_ZIP_NAME',
                p_info => 'p_czip_name must not be NULL or blank'
             );
@@ -500,7 +414,7 @@ IS
 
       IF p_bzip_data IS NULL THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_ZIP_REQUIRED',
                p_info => 'p_bzip_data must not be NULL'
             );
@@ -512,7 +426,7 @@ IS
       IF l_original_req_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_original_req_uuid)
       THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_ORIGINAL_UUID',
                p_info => 'p_original_req_uuid must be a valid UUID'
             );
@@ -521,7 +435,7 @@ IS
       IF l_message_uuid IS NOT NULL AND NOT MI_Utils.is_Uuid(l_message_uuid)
       THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_MESSAGE_UUID',
                p_info => 'p_message_uuid must be a valid UUID'
             );
@@ -531,7 +445,7 @@ IS
 
       IF p_icreate_type IS NULL OR p_icreate_type NOT IN (0, 1) THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_CREATE_TYPE',
                p_info => 'p_icreate_type must be 0 or 1'
             );
@@ -539,7 +453,7 @@ IS
 
       IF p_izip_size < 0 THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_ZIP_SIZE',
                p_info => 'p_izip_size must not be negative'
             );
@@ -547,7 +461,7 @@ IS
 
       IF p_izip_files_count < 0 THEN
          RETURN
-            failure_Result(
+            MI_ResultCtx.failure(
                p_code => 'MI_0600_INVALID_FILES_COUNT',
                p_info => 'p_izip_files_count must not be negative'
             );
@@ -555,7 +469,7 @@ IS
 
       l_zip_size := p_izip_size;
 
-      IF l_zip_size IS NULL AND p_bzip_data IS NOT NULL THEN
+      IF l_zip_size IS NULL THEN
          l_zip_size := DBMS_LOB.getlength(p_bzip_data);
       END IF;
 
@@ -571,9 +485,7 @@ IS
       END IF;
 
 
-      MI_Transaction.create_Savepoint(l_savepoint_name);
-
-      IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+      IF find_Responder_Duplicate THEN
          l_log.exit_f(
             p_function_name => 'create_Request',
             p_message_text  => l_result.result_code
@@ -585,6 +497,8 @@ IS
       IF archive_Exists(l_czip_name) THEN
          raise_Duplicate_Archive(l_czip_name);
       END IF;
+
+      MI_Transaction.create_Savepoint(l_savepoint_name);
 
       l_request_result :=
          MI_Request_Api.create_Request(
@@ -599,7 +513,7 @@ IS
 
          MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
-         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+         IF find_Responder_Duplicate THEN
             RETURN l_result;
          END IF;
 
@@ -617,7 +531,6 @@ IS
       END IF;
 
       l_req_id         := TO_NUMBER(l_request_result.parameters('req_id'));
-      l_request_uuid   := l_request_result.parameters('external_uuid');
       l_correlation_id := l_request_result.parameters('correlation_id');
       l_item_uuid      := MI_Utils.uuid_V7;
 
@@ -672,22 +585,18 @@ IS
 
       RETURN
          success_Result(
-            p_code            => 'MI_0600_REQUEST_CREATED',
-            p_info            => 'MI_0600 request created',
-            p_ret_code        => RET_OK,
-            p_req_id          => l_req_id,
-            p_itm_id          => l_itm_id,
-            p_request_uuid    => l_request_uuid,
-            p_item_uuid       => l_item_uuid,
-            p_idempotent      => FALSE,
-            p_archive_updated => TRUE
+            p_code     => 'MI_0600_REQUEST_CREATED',
+            p_info     => 'MI_0600 request created',
+            p_ret_code => RET_OK,
+            p_req_id   => l_req_id,
+            p_itm_id   => l_itm_id
          );
 
    EXCEPTION
       WHEN e_Duplicate_Archive THEN
          MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
-         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+         IF find_Responder_Duplicate THEN
             RETURN l_result;
          END IF;
 
@@ -705,7 +614,7 @@ IS
 
          MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
-         IF is_Responder_Inf(p_inf_id) AND find_Responder_Duplicate THEN
+         IF find_Responder_Duplicate THEN
             RETURN l_result;
          END IF;
 
