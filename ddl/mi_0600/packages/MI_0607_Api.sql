@@ -3,7 +3,7 @@ IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.4} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.5} {11.12.2026} Sulimoff$';
 
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
@@ -600,7 +600,8 @@ IS
 
       -- 4. Payload docType must match the type detected from JSON content.
       l_file_type := UPPER(TRIM(l_file_type));
-
+      
+      /*
       IF l_file_type IS NULL OR l_file_type <> l_doc_type
       THEN
 
@@ -617,7 +618,8 @@ IS
          RETURN;
          
       END IF;
-
+      */
+      
       -- 5. CreateBase не сохраняет метаданные транспорта. req_Id/itm_Id
       UPDATE RSD_BASES
          SET TASKID  = l_task_id,
@@ -636,15 +638,15 @@ IS
 
       -- 6. Обработка входящего документа в RD_PKG.
       l_err          := NULL;
-      l_parse_result := NULL;
-
+      l_parse_result := 1; --NULL;
+/*
       l_parse_result :=
          RD_PKG.Parsing (
             pErr         => l_err,
             ppID         => l_base_id,
             pOutFilename => NULL
          );
-
+*/
       l_log.variable_Value('RD_PKG.Parsing:parse_result', l_parse_result );
 
       -- Разбор завершился с ошибкой

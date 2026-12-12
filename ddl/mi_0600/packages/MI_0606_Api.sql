@@ -778,6 +778,9 @@ IS
    IS
       l_item_uuid MI_0600.EXTERNAL_UUID%TYPE;
    BEGIN
+   
+      g_log.enter_f( 'lock_By_Request', 'p_request_uuid=' || p_request_uuid || ', p_doc_key = ' || p_doc_key );
+   
       SELECT REQ_ID,
              STATUS_CD,
              CORRELATION_ID
@@ -799,14 +802,19 @@ IS
        WHERE REQ_ID = p_req_id
          FOR UPDATE;
 
-      IF p_doc_key IS NOT NULL
-         AND l_item_uuid <> MI_Utils.normalyze_Uuid(p_doc_key)
+      IF p_doc_key IS NOT NULL AND l_item_uuid <> MI_Utils.normalyze_Uuid(p_doc_key)
       THEN
-         raise_Technical_Error(
+         
+         g_log.exit_f( 'lock_By_Request', 'ERROR: error_Code=MI_0606_DOC_KEY_MISMATCH' );
+         
+         raise_Technical_Error (
             p_code => 'MI_0606_DOC_KEY_MISMATCH',
             p_info => 'SEND_DOCUMENT docKey mismatch: expected=' || MI_Utils.normalyze_Uuid(l_item_uuid) || ', actual=' || MI_Utils.normalyze_Uuid(p_doc_key)
          );
+         
       END IF;
+
+      g_log.exit_f( 'lock_By_Request', 'OK: req_Id=' ||p_req_id || ', p_itm_id=' || p_itm_id || ', p_status_cd=' || p_status_cd  );
       
    END lock_By_Request;
 
@@ -824,10 +832,14 @@ IS
    )
    IS
    BEGIN
+   
+      g_log.enter_f( 'lock_By_Doc_Key', 'p_doc_key = ' || p_doc_key );
+   
       /*
-         Сначала только разрешаем req_id.
+         Сначала только получаем req_id.
          Блокировка request всегда должна быть первой.
       */
+      
       SELECT i.REQ_ID,
              i.ITM_ID
         INTO p_req_id,
@@ -857,6 +869,8 @@ IS
          AND REQ_ID = p_req_id
          AND EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_doc_key)
          FOR UPDATE;
+
+      g_log.exit_f( 'lock_By_Doc_Key', 'OK: req_Id=' ||p_req_id || ', p_itm_id=' || p_itm_id || ', p_status_cd=' || p_status_cd  );
          
    END lock_By_Doc_Key;
 
@@ -1187,7 +1201,6 @@ IS
       l_savepoint       DCL.T_Name;
 
       l_log             MI_Logger_T := g_log;
-
       
    BEGIN
    
@@ -1198,15 +1211,14 @@ IS
 
       IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
-         raise_Technical_Error(
+         raise_Technical_Error (
             p_code => 'MI_0606_INVALID_MESSAGE_UUID',
             p_info => 'DOCUMENT_STATUS message UUID must be valid'
          );
       END IF;
 
 
-      IF p_doc_key IS NULL
-         OR NOT MI_Utils.is_Uuid(p_doc_key)
+      IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(p_doc_key)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_DOC_KEY',
@@ -1222,9 +1234,9 @@ IS
          );
       END IF;
 
-      l_state := UPPER(TRIM(p_state));
+      l_state := UPPER( TRIM(p_state) );
 
-      IF l_state IS NULL OR l_state NOT IN ( 'PROCESSED', 'ERROR_STATE', 'ERROR_INTERNAL', 'ERROR_PROCESSING' )
+      IF l_state IS NULL OR l_state NOT IN ( 'PROCESSED', 'ERROR_STATE', 'ERROR_INTERNAL', 'ERROR_PROCESSED' )
       THEN
          raise_Technical_Error (
             p_code => 'MI_0606_UNSUPPORTED_DOCUMENT_STATE',
@@ -1232,9 +1244,7 @@ IS
          );
       END IF;
 
-
       MI_Transaction.create_Savepoint(l_savepoint);
-
 
       BEGIN
          
@@ -1252,10 +1262,11 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
+         
             MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
             p_ret_code := RET_NO_DATA;
-            p_ret_info := 'SEND_DOCUMENT item not found';
+            p_ret_info := 'SEND_DOCUMENT item by doc_Key not found. doc_Key: ' || p_doc_key;
 
             RETURN;
       END;
@@ -1277,7 +1288,7 @@ IS
          l_rec_state  := 'A';
       END IF;
 
-      apply_Terminal_Result(
+      apply_Terminal_Result (
          p_req_id        => p_req_id,
          p_itm_id        => p_itm_id,
          p_status_cd     => l_status_cd,
@@ -1305,8 +1316,7 @@ IS
       END IF;
 
       -- Связь с конкретным исходящим файлом зафиксирована при регистрации 606.
-      IF l_journal_name IS NULL
-         OR NOT REGEXP_LIKE(l_journal_name, '^' || cJournalPrefix || '-?[0-9]+$', 'c')
+      IF l_journal_name IS NULL OR NOT REGEXP_LIKE(l_journal_name, '^' || cJournalPrefix || '-?[0-9]+$', 'c')
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_JOURNAL_LINK',
@@ -1323,13 +1333,15 @@ IS
          AND MI_Utils.normalyze_Uuid(DOCKEY) = MI_Utils.normalyze_Uuid(p_doc_key);
 
       IF SQL%ROWCOUNT <> 1 THEN
+      
          raise_Technical_Error(
             p_code => 'MI_0606_SOURCE_STATE_NOT_UPDATED',
             p_info => 'DOCUMENT_STATUS could not update RSD_OUTFILES'
                       || '; outfile_id=' || l_outfile_id
-                      || '; docKey=' || MI_Utils.normalyze_Uuid(p_doc_key)
+                      || '; docKey='     || MI_Utils.normalyze_Uuid(p_doc_key)
                       || '; expected_state=2; target_state=' || l_rec_state
          );
+         
       END IF;
 
       l_log.info(

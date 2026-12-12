@@ -292,9 +292,8 @@ create or replace package body mi_0054_api is
       );
 
       l_log.enter_f (
-         p_function_name => 'apply_Signal_Received',
-         p_message_text  => 'sigType_Id=' || SUBSTR(p_sig_Type_Id, 1, 36)
-                            || ', sig_Id=' || SUBSTR(p_sig_Id, 1, 36)
+         p_function_name  => 'apply_Signal_Received',
+         p_message_text   => 'sigType_Id=' || SUBSTR(p_sig_Type_Id, 1, 36) || ', sig_Id=' || SUBSTR(p_sig_Id, 1, 36) 
       );
 
       /* Ожидаемые ошибки входного сообщения возвращаем до регистрации. */
