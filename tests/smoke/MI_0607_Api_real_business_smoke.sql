@@ -9,10 +9,11 @@
 --      the executing schema needs READ on that directory.
 --   5. No external/nontransactional side effects should be caused by the test;
 --      verify RD_PKG contract before using against shared environments.
---   6. For each PB2 case, use a fixture whose successful Parsing generates
---      the expected number of PB2 rows (0, 1 or several) for its new base.
+--   6. Run with fixtures whose Parsing generates these counts for the new base
+--      (PB2, unsupported): (1, 0), (1, 1), (0, 1), (2, 0).
 --   7. A single PB2 must be eligible for 606 capture, with REC_STATE='0',
 --      UUID TASKID/DOCKEY and nonempty FILEBODY.
+--   8. Unsupported rows must be pending (REC_STATE='0') to test 606 rejection.
 --
 -- This test NEVER COMMITs. It rolls back the package-created MI/RSD rows.
 -- If called business code commits or performs autonomous work, rollback cannot
@@ -34,6 +35,7 @@ ACCEPT MI607_DIRECTORY CHAR PROMPT 'Oracle DIRECTORY name containing test JSON: 
 ACCEPT MI607_FILE CHAR PROMPT 'Test JSON filename (on DB server): '
 ACCEPT MI607_DOCTYPE CHAR PROMPT 'Expected docType (UNO or UPO): '
 ACCEPT MI607_PB2_COUNT NUMBER DEFAULT 1 PROMPT 'Expected PB2 row count [1]: '
+ACCEPT MI607_UNSUPPORTED_COUNT NUMBER DEFAULT 0 PROMPT 'Expected unsupported row count [0]: '
 
 DECLARE
    l_bfile         BFILE;
@@ -55,7 +57,9 @@ DECLARE
    l_parse_result  NUMBER;
    l_outfile_id    RSD_OUTFILES.ID%TYPE;
    l_expected_pb2  NUMBER := &&MI607_PB2_COUNT;
+   l_expected_unsupported NUMBER := &&MI607_UNSUPPORTED_COUNT;
    l_expected_id   RSD_OUTFILES.ID%TYPE;
+   l_unsupported_count PLS_INTEGER;
    l_ret_code      NUMBER;
    l_ret_info      VARCHAR2(4000);
 
@@ -83,6 +87,12 @@ DECLARE
       l_applied_req_id  MI_REQ.REQ_ID%TYPE;
       l_applied_itm_id  MI_0600.ITM_ID%TYPE;
       l_606_doc_key     RSD_OUTFILES.DOCKEY%TYPE;
+      l_prepared_task   VARCHAR2(4000);
+      l_prepared_key    VARCHAR2(4000);
+      l_prepared_type   VARCHAR2(4000);
+      l_prepared_error  VARCHAR2(4000);
+      l_prepared_name   VARCHAR2(4000);
+      l_prepared_body   BLOB;
       l_reply_uuid      MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
       l_reply_time      TIMESTAMP WITH TIME ZONE := SYSTIMESTAMP;
       l_state           VARCHAR2(30);
@@ -122,6 +132,20 @@ DECLARE
       );
       assert_true(l_ret_code = MI_0606_Api.RET_OK, '606 capture failed: ' || l_ret_info);
       SELECT DOCKEY INTO l_606_doc_key FROM RSD_OUTFILES WHERE ID = p_outfile_id;
+
+      MI_0606_Api.prepare_Send_Document(
+         p_req_id     => l_606_req_id,
+         p_task_id    => l_prepared_task,
+         p_doc_key    => l_prepared_key,
+         p_doc_type   => l_prepared_type,
+         p_error_code => l_prepared_error,
+         p_file_name  => l_prepared_name,
+         p_file_body  => l_prepared_body,
+         p_ret_code   => l_ret_code,
+         p_ret_info   => l_ret_info
+      );
+      assert_true(l_ret_code = MI_0606_Api.RET_OK AND l_prepared_type = 'IMPOSSIBILITY_RESPONSE',
+                  '606 prepared unexpected docType: ' || l_prepared_type || '; ' || l_ret_info);
 
       l_result := MI_Request_Api.take_For_Proc(l_606_req_id);
       assert_true(MI_ResultCtx.is_Success(l_result), 'cannot take 606 request: ' || l_result.result_code);
@@ -202,8 +226,9 @@ BEGIN
 
    assert_true(l_doc_type IN ('UNO', 'UPO'), 'docType must be UNO or UPO');
    assert_true(l_file_name IS NOT NULL, 'file name must not be empty');
-   assert_true(l_expected_pb2 >= 0 AND l_expected_pb2 = TRUNC(l_expected_pb2),
-               'expected PB2 count must be a nonnegative integer');
+   assert_true(l_expected_pb2 >= 0 AND l_expected_pb2 = TRUNC(l_expected_pb2)
+               AND l_expected_unsupported >= 0 AND l_expected_unsupported = TRUNC(l_expected_unsupported),
+               'expected counts must be nonnegative integers');
 
    l_wrong_doc_type := CASE l_doc_type WHEN 'UNO' THEN 'UPO' ELSE 'UNO' END;
 
@@ -305,13 +330,16 @@ BEGIN
       AND DOCDATE = l_doc_date;
    assert_true(l_count = 1, 'RSD_BASES metadata missing');
 
-   SELECT COUNT(*), MIN(ID)
-     INTO l_count, l_expected_id
+   SELECT COUNT(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN 1 END),
+          MIN(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN ID END),
+          COUNT(*) - COUNT(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN 1 END)
+     INTO l_count, l_expected_id, l_unsupported_count
      FROM RSD_OUTFILES
-    WHERE PID = l_base_id
-      AND FILE_TYPE = 'PB2';
+    WHERE PID = l_base_id;
    assert_true(l_count = l_expected_pb2,
                'fixture PB2 row count=' || l_count || ', expected=' || l_expected_pb2);
+   assert_true(l_unsupported_count = l_expected_unsupported,
+               'fixture unsupported row count=' || l_unsupported_count || ', expected=' || l_expected_unsupported);
    IF l_count = 1 THEN
       assert_true(l_parse_result = 1, 'expected Parsing result 1 for the single-PB2 fixture');
       assert_true(l_outfile_id = l_expected_id, 'expected actual PB2 row ID in p_outfile_id');
@@ -319,6 +347,45 @@ BEGIN
    ELSE
       assert_true(l_outfile_id IS NULL, 'expected NULL p_outfile_id without a unique PB2');
    END IF;
+
+   FOR f IN (
+      SELECT ID, REC_STATE, TASKID
+        FROM RSD_OUTFILES
+       WHERE PID = l_base_id
+         AND (TRIM(FILE_TYPE) IS NULL OR UPPER(TRIM(FILE_TYPE)) <> 'PB2')
+   )
+   LOOP
+      DECLARE
+         l_606_req_id     MI_REQ.REQ_ID%TYPE;
+         l_606_itm_id     MI_0600.ITM_ID%TYPE;
+         l_request_count  PLS_INTEGER;
+      BEGIN
+         assert_true(f.REC_STATE = '0', 'unsupported fixture must have REC_STATE=0: ' || f.ID);
+
+         SELECT COUNT(*) INTO l_request_count
+           FROM MI_REQ
+          WHERE INF_ID = 606 AND DECODE(CTAXREQ_ID, TRIM(f.TASKID), 1, 0) = 1;
+
+         MI_0606_Api.create_Request(f.ID, l_606_req_id, l_606_itm_id, l_ret_code, l_ret_info);
+         assert_true(l_ret_code = MI_0606_Api.RET_UNSUPPORTED_FILE_TYPE
+                     AND l_606_req_id IS NULL AND l_606_itm_id IS NULL,
+                     '606 capture accepted unsupported file: ' || f.ID || '; ' || l_ret_info);
+
+         MI_0606_Api.send_Document(f.ID, l_606_req_id, l_ret_code, l_ret_info);
+         assert_true(l_ret_code = MI_0606_Api.RET_UNSUPPORTED_FILE_TYPE AND l_606_req_id IS NULL,
+                     '606 manual send accepted unsupported file: ' || f.ID || '; ' || l_ret_info);
+
+         SELECT COUNT(*) INTO l_count
+           FROM MI_REQ
+          WHERE INF_ID = 606 AND DECODE(CTAXREQ_ID, TRIM(f.TASKID), 1, 0) = 1;
+         assert_true(l_count = l_request_count, '606 created an unexpected MI_REQ: ' || f.ID);
+
+         SELECT COUNT(*) INTO l_count
+           FROM RSD_OUTFILES
+          WHERE ID = f.ID AND REC_STATE = '0';
+         assert_true(l_count = 1, '606 changed unsupported source REC_STATE: ' || f.ID);
+      END;
+   END LOOP;
 
    ROLLBACK TO mi_0607_real_smoke;
 
@@ -496,3 +563,5 @@ EXCEPTION
       RAISE;
 END;
 /
+
+UNDEFINE MI607_UNSUPPORTED_COUNT

@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.5} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.6} {12.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -25,6 +25,14 @@ IS
       RETURN VARCHAR2;
 
 
+   /* Соответствие RSD_OUTFILES.FILE_TYPE → SEND_DOCUMENT.docType.
+      NULL означает, что исходящий тип не поддерживается для ВС 606. */
+   FUNCTION map_Doc_Type (
+      p_file_type IN RSD_OUTFILES.FILE_TYPE%TYPE
+   )
+      RETURN VARCHAR2 DETERMINISTIC;
+
+
    /*
       Публикует команду send_document для одной записи RSD_OUTFILES.
 
@@ -33,7 +41,8 @@ IS
          - не выполняет COMMIT / ROLLBACK;
          - не повторяет отправку при неопределённом delivery outcome.
 
-      Создание request и перевод его состояния остаются на стороне Java.
+      Проверяет FILE_TYPE перед вызовом Multi-Bus. Создание request и
+      перевод его состояния остаются на стороне Java.
    */
    PROCEDURE send_Document (
       
@@ -61,6 +70,7 @@ IS
 
       Процедура:
          - блокирует RSD_OUTFILES;
+         - проверяет, что FILE_TYPE поддерживается для ВС 606;
          - создаёт MI_REQ со STATUS_NEW;
          - создаёт MI_0600;
          - сохраняет исходное имя в MI_0600_F;
@@ -266,6 +276,7 @@ IS
       p_ret_info    OUT VARCHAR2
    )
    IS
+      l_file_type        RSD_OUTFILES.FILE_TYPE%TYPE;
       l_result           MI_ResultCtx.exec_Result_t;
       l_result_req_id    NUMBER;
       l_parameters       CLOB;
@@ -285,9 +296,27 @@ IS
          RETURN;
       END IF;
 
+      BEGIN
+         SELECT FILE_TYPE
+           INTO l_file_type
+           FROM RSD_OUTFILES
+          WHERE ID = p_outfile_id;
+      EXCEPTION
+         WHEN NO_DATA_FOUND THEN
+            p_ret_info := 'RSD_OUTFILES row not found: id=' || p_outfile_id;
+            RETURN;
+      END;
+
+      IF map_Doc_Type(l_file_type) IS NULL THEN
+         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
+         p_ret_info := 'Unsupported RSD_OUTFILES.FILE_TYPE='
+                       || NVL(TRIM(l_file_type), '<NULL>') || '; id=' || p_outfile_id;
+         RETURN;
+      END IF;
+
       l_parameters := '{"outfile_id":' || TO_CHAR( p_outfile_id, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''' )  || '}';
 
-      MI_mbus.send_Command (
+      MI_mbus.send_Command(
          p_result     => l_result,
          p_inf_id     => cInfId,
          p_action     => 'send_document',
@@ -485,12 +514,9 @@ IS
    FUNCTION map_Doc_Type (
       p_file_type IN RSD_OUTFILES.FILE_TYPE%TYPE
    )
-      RETURN VARCHAR2
+      RETURN VARCHAR2 DETERMINISTIC
    IS
-      l_file_type RSD_OUTFILES.FILE_TYPE%TYPE;
    BEGIN
-      l_file_type := UPPER(TRIM(p_file_type));
-
       /*
          Подтверждённый business mapping.
 
@@ -499,27 +525,12 @@ IS
          для snapshot разрешённого protocol mapping.
       */
       RETURN
-         CASE l_file_type
+         CASE UPPER(TRIM(p_file_type))
             WHEN cFileTypePb2 THEN cDocTypePb2
             ELSE NULL
          END;
          
    END map_Doc_Type;
-
-
-   /* */
-   FUNCTION map_Error_Code (
-      p_file_type IN RSD_OUTFILES.FILE_TYPE%TYPE
-   )
-      RETURN VARCHAR2
-   IS
-   BEGIN
-      /*
-         В первой версии подтверждённого mapping
-         RSD_OUTFILES -> SEND_DOCUMENT.errorCode пока нет.
-      */
-      RETURN NULL;
-   END map_Error_Code;
 
 
    /* */
@@ -730,7 +741,8 @@ IS
       END IF;
 
       /*
-         В настоящее время Capture поддерживает только PB2. 
+         Регистрация допускает только PB2. Для повторной отправки
+         используются данные журнала.
       */
       p_doc_type   := cDocTypePb2;
       p_error_code := NULL;
@@ -1537,9 +1549,6 @@ IS
       l_task_id         RSD_OUTFILES.TASKID%TYPE;
       l_doc_key         RSD_OUTFILES.DOCKEY%TYPE;
 
-      l_doc_type        VARCHAR2(100);
-      l_error_code      VARCHAR2(100);
-
       l_payload         BLOB;
       l_payload_temp    BOOLEAN := FALSE;
 
@@ -1562,6 +1571,13 @@ IS
             p_code => 'MI_0606_SOURCE_ID_MISSING',
             p_info => 'Internal source row has NULL ID'
          );
+      END IF;
+
+      IF map_Doc_Type(p_source.file_type) IS NULL THEN
+         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
+         p_ret_info := 'Unsupported RSD_OUTFILES.FILE_TYPE='
+                       || NVL(TRIM(p_source.file_type), '<NULL>') || '; id=' || p_source.id;
+         RETURN;
       END IF;
 
       IF p_source.rec_state IS NULL OR TRIM(p_source.rec_state) <> '0'
@@ -1601,35 +1617,6 @@ IS
          RETURN;
          
       END IF;
-
-      -- Business mapping RSD -> SEND_DOCUMENT.
-      /*
-      l_doc_type  := map_Doc_Type(p_source.file_type);
-      l_error_code:= map_Error_Code(p_source.file_type);
-
-      IF l_doc_type IS NULL AND l_error_code IS NULL
-      THEN
-         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
-         p_ret_info := 'Unsupported RSD_OUTFILES.FILE_TYPE=' || NVL(TRIM(p_source.file_type), '<NULL>') || '; id=' || p_source.id;
-         
-         RETURN;
-         
-      END IF;
-
-
-      *
-         Пока journal умеет без повторного чтения mutable RSD_OUTFILES
-         воспроизвести только подтверждённый PB2 mapping.
-      
-      IF l_doc_type IS NULL OR l_doc_type <> cDocTypePb2 OR l_error_code IS NOT NULL
-      THEN
-         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
-         p_ret_info := 'FILE_TYPE mapping has no durable MI journal snapshot; id=' || p_source.id;
-
-         RETURN;
-         
-      END IF;
-      */
 
       -- Payload snapshot.
       IF p_source.file_body IS NOT NULL AND DBMS_LOB.getlength(p_source.file_body) > 0

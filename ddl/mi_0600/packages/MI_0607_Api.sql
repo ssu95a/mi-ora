@@ -2,9 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0607_Api
 IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
-
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.5} {11.12.2026} Sulimoff$';
-
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.6} {12.12.2026} Sulimoff$';
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
    RET_OK                 CONSTANT PLS_INTEGER :=  0;
@@ -41,9 +39,9 @@ IS
       возвращает RET_FAIL и сохраняет уже записанные данные.
 
       p_parse_result возвращает фактический результат RD_PKG.Parsing.
-      p_outfile_id возвращает ID единственного PB2 для созданной записи
-      RSD_BASES. При отсутствии PB2, нескольких PB2 или ошибке приёма
-      p_outfile_id равен NULL.
+      p_outfile_id возвращает ID единственного файла допустимого для ВС 606
+      типа (сейчас PB2). При нуле, нескольких кандидатах или ошибке
+      приёма p_outfile_id равен NULL.
 
       COMMIT процедура не выполняет.
    */
@@ -666,12 +664,12 @@ IS
          
       END IF;
 
-      SELECT COUNT(*), 
+      SELECT COUNT(*),
              MIN(o.ID)
         INTO l_candidate_count, l_outfile_id
         FROM RSD_OUTFILES o
-       WHERE 
-             o.PID = l_base_id; -- AND o.FILE_TYPE = 'PB2'; -- BNP, BOSS
+       WHERE o.PID = l_base_id
+         AND MI_0606_Api.map_Doc_Type(o.FILE_TYPE) IS NOT NULL;
 
       IF l_candidate_count > 1 THEN
          
