@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.6} {12.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.7} {13.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -179,7 +179,7 @@ IS
          request -> DONE;
          RSD_OUTFILES.REC_STATE: '2' -> '3'.
 
-      ERROR_STATE / ERROR_INTERNAL / ERROR_PROCESSING:
+      ERROR_STATE / ERROR_INTERNAL / ERROR_PROCESSED:
          item -> FAIL;
          request -> DONE;
          RSD_OUTFILES.REC_STATE: '2' -> 'A'.
@@ -533,7 +533,22 @@ IS
    END map_Doc_Type;
 
 
-   /* */
+   /* Освобождает временный BLOB и сбрасывает локатор. */
+   PROCEDURE free_Temporary_Blob (
+      p_blob IN OUT NOCOPY BLOB
+   )
+   IS
+   BEGIN
+      IF p_blob IS NOT NULL AND DBMS_LOB.isTemporary(p_blob) = 1
+      THEN
+         DBMS_LOB.freeTemporary(p_blob);
+      END IF;
+
+      p_blob := NULL;
+   END free_Temporary_Blob;
+
+
+   /* Преобразует проверенный непустой CLOB в UTF-8. */
    FUNCTION clob_To_Utf8_Blob (
       p_value IN CLOB
    )
@@ -545,11 +560,6 @@ IS
       l_lang_context  INTEGER := DBMS_LOB.DEFAULT_LANG_CTX;
       l_warning       INTEGER;
    BEGIN
-
-      IF p_value IS NULL OR DBMS_LOB.getlength(p_value) = 0
-      THEN
-         RETURN NULL;
-      END IF;
 
       DBMS_LOB.createTemporary(
          l_blob,
@@ -581,30 +591,10 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         IF l_blob IS NOT NULL AND DBMS_LOB.isTemporary(l_blob) = 1
-         THEN
-            DBMS_LOB.freeTemporary(l_blob);
-         END IF;
-
+         free_Temporary_Blob(l_blob);
          RAISE;
          
    END clob_To_Utf8_Blob;
-
-
-   /* */
-   PROCEDURE free_Temporary_Blob (
-      p_blob IN OUT NOCOPY BLOB
-   )
-   IS
-   BEGIN
-      IF p_blob IS NOT NULL AND DBMS_LOB.isTemporary(p_blob) = 1
-      THEN
-         DBMS_LOB.freeTemporary(p_blob);
-      END IF;
-      
-      p_blob := NULL;
-      
-   END free_Temporary_Blob;
 
 
    /* */
@@ -726,9 +716,7 @@ IS
          );
       END IF;
 
-      IF p_task_id IS NULL
-         OR NOT MI_Utils.is_Uuid(p_task_id)
-         OR p_doc_key IS NULL
+      IF NOT MI_Utils.is_Uuid(p_task_id)
          OR NOT MI_Utils.is_Uuid(p_doc_key)
          OR p_file_name IS NULL
          OR p_file_body IS NULL
@@ -1021,7 +1009,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_request_uuid)
+      IF NOT MI_Utils.is_Uuid(p_request_uuid)
       THEN
          raise_Technical_Error (
             p_code     => 'MI_0606_INVALID_REQUEST_UUID',
@@ -1030,7 +1018,7 @@ IS
          );
       END IF;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
+      IF NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1039,12 +1027,12 @@ IS
          );
       END IF;
 
-      IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(p_doc_key)
+      IF NOT MI_Utils.is_Uuid(p_doc_key)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_DOC_KEY',
             p_info    => 'DOCUMENT_SUBMITTED docKey must be valid',
-            p_details => 'Ошибочное значение p_doc_key ' || nvl(p_message_uuid,'<null>') || '. Ожидается UUID'
+            p_details => 'Ошибочное значение p_doc_key ' || nvl(p_doc_key,'<null>') || '. Ожидается UUID'
          );
       END IF;
 
@@ -1221,7 +1209,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
+      IF NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error (
             p_code => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1230,7 +1218,7 @@ IS
       END IF;
 
 
-      IF p_doc_key IS NULL OR NOT MI_Utils.is_Uuid(p_doc_key)
+      IF NOT MI_Utils.is_Uuid(p_doc_key)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0606_INVALID_DOC_KEY',
@@ -1417,7 +1405,7 @@ IS
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_request_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_request_uuid)
+      IF NOT MI_Utils.is_Uuid(p_request_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_REQUEST_UUID',
@@ -1426,7 +1414,7 @@ IS
          );
       END IF;
 
-      IF p_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(p_message_uuid)
+      IF NOT MI_Utils.is_Uuid(p_message_uuid)
       THEN
          raise_Technical_Error (
             p_code    => 'MI_0606_INVALID_MESSAGE_UUID',
@@ -1550,7 +1538,6 @@ IS
       l_doc_key         RSD_OUTFILES.DOCKEY%TYPE;
 
       l_payload         BLOB;
-      l_payload_temp    BOOLEAN := FALSE;
 
       l_journal_name    MI_0600.CZIP_NAME%TYPE;
 
@@ -1600,7 +1587,7 @@ IS
          RETURN;
       END IF;
 
-      IF l_task_id IS NULL OR NOT MI_Utils.is_Uuid(l_task_id)
+      IF NOT MI_Utils.is_Uuid(l_task_id)
       THEN
          p_ret_code := RET_FAIL;
          p_ret_info := 'RSD_OUTFILES.TASKID must be UUID: ' || NVL(l_task_id, '<NULL>') || '; id=' || p_source.id;
@@ -1609,7 +1596,7 @@ IS
          
       END IF;
 
-      IF l_doc_key IS NULL OR NOT MI_Utils.is_Uuid(l_doc_key)
+      IF NOT MI_Utils.is_Uuid(l_doc_key)
       THEN
          p_ret_code := RET_FAIL;
          p_ret_info := 'RSD_OUTFILES.DOCKEY must be UUID: ' || NVL(l_doc_key, '<NULL>') || '; id=' || p_source.id;
@@ -1621,8 +1608,7 @@ IS
       -- Payload snapshot.
       IF p_source.file_body IS NOT NULL AND DBMS_LOB.getlength(p_source.file_body) > 0
       THEN
-         l_payload      := clob_To_Utf8_Blob(p_source.file_body);
-         l_payload_temp := TRUE;
+         l_payload := clob_To_Utf8_Blob(p_source.file_body);
       ELSE
          p_ret_code := RET_FAIL;
          p_ret_info := 'RSD_OUTFILES.FILEBODY is empty; id=' || p_source.id;
@@ -1729,16 +1715,11 @@ IS
          p_details_text => TO_CLOB( 'RSD_OUTFILES.id=' || p_source.id || ', docKey=' || l_doc_key || ', fileType=' || p_source.file_type )
       );
 
-      IF l_payload_temp THEN
-         free_Temporary_Blob(l_payload);
-      END IF;
+      free_Temporary_Blob(l_payload);
 
    EXCEPTION
       WHEN OTHERS THEN
-         IF l_payload_temp THEN
-            free_Temporary_Blob(l_payload);
-         END IF;
-
+         free_Temporary_Blob(l_payload);
          RAISE;
    END create_Request_Impl;
 

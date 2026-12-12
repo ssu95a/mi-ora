@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.2} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.3} {13.12.2026} Sulimoff$';
 
    /*
       Регистрирует и публикует ZIP для 602/604/612 в транзакции caller.
@@ -201,7 +201,6 @@ IS
       p_ret_code  OUT NUMBER
    )
    IS
-      l_itm_id MI_0600.ITM_ID%TYPE;
       l_inf_id MI_REQ.INF_ID%TYPE;
       l_req_id MI_REQ.REQ_ID%TYPE;
       l_log    MI_Logger_T := g_log;
@@ -211,8 +210,8 @@ IS
       l_log.context(p_itm_id => p_itm_id);
 
       BEGIN
-         SELECT i.ITM_ID, r.INF_ID, r.REQ_ID
-           INTO l_itm_id, l_inf_id, l_req_id
+         SELECT r.INF_ID, r.REQ_ID
+           INTO l_inf_id, l_req_id
            FROM MI_0600 i
            JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
           WHERE i.ITM_ID = p_itm_id
@@ -227,11 +226,11 @@ IS
             RETURN;
       END;
 
-      l_log.context(p_inf_id => l_inf_id, p_req_id => l_req_id, p_itm_id => l_itm_id);
+      l_log.context(p_inf_id => l_inf_id, p_req_id => l_req_id, p_itm_id => p_itm_id);
 
       UPDATE MI_0600
          SET TAKEN_AT = SYSTIMESTAMP
-       WHERE ITM_ID = l_itm_id
+       WHERE ITM_ID = p_itm_id
          AND READY_AT IS NOT NULL
          AND TAKEN_AT IS NULL
          AND BZIP_DATA IS NOT NULL

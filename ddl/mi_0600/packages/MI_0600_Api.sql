@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.6} {13.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.7} {13.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -240,19 +240,11 @@ IS
       p_file_names  IN SYS.ODCIVARCHAR2LIST
    )
    IS
-      l_index      PLS_INTEGER;
       l_file_name  MI_0600_F.CZIP_FILE_NAME%TYPE;
    BEGIN
+      FOR i IN 1 .. p_file_names.COUNT LOOP
    
-      IF p_file_names.COUNT = 0 THEN
-         RETURN;
-      END IF;
-
-      l_index := p_file_names.FIRST;
-
-      WHILE l_index IS NOT NULL LOOP
-   
-         l_file_name := TRIM(p_file_names(l_index));
+         l_file_name := TRIM(p_file_names(i));
 
          IF l_file_name IS NOT NULL THEN
 
@@ -271,8 +263,6 @@ IS
             
          END IF;
 
-         l_index := p_file_names.NEXT(l_index);
-         
       END LOOP;
 
    EXCEPTION
@@ -815,63 +805,8 @@ IS
 
 
    /*
-      Передаёт результат в общий обработчик MI_Item_Result_Api,
-      указывая таблицу MI_0600 и процедуру разбора MI_0600_API.MAP_ITEM_RESULT.
-      Возвращает полученный структурированный результат.
-   */
-   FUNCTION apply_Item_Result_Impl (
-      p_request_uuid      IN MI_REQ.EXTERNAL_UUID%TYPE,
-      p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
-      p_item_uuid         IN MI_0600.EXTERNAL_UUID%TYPE,
-
-      p_response_kind     IN PLS_INTEGER,
-
-      p_response_code     IN MI_REQ.RESULT_CODE%TYPE,
-      p_response_info     IN MI_REQ.RESULT_INFO%TYPE,
-      p_response_details  IN CLOB,
-      p_response_time     IN TIMESTAMP WITH TIME ZONE,
-
-      p_payload_text      IN CLOB,
-      p_payload_type      IN VARCHAR2 DEFAULT 'json'
-   )
-      RETURN MI_ResultCtx.exec_Result_t
-   IS
-      l_result MI_ResultCtx.exec_Result_t;
-   BEGIN
-   
-      g_log.enter_f(
-         p_function_name => 'apply_Item_Result',
-         p_message_text  => 'item_uuid=' || MI_Utils.normalyze_Uuid(p_item_uuid)
-      );
-
-      l_result :=
-         MI_Item_Result_Api.apply_Item_Result(
-            p_item_table        => 'MI_0600',
-            p_payload_mapper    => 'MI_0600_API.MAP_ITEM_RESULT',
-            p_request_uuid      => p_request_uuid,
-            p_message_uuid      => p_message_uuid,
-            p_item_uuid         => p_item_uuid,
-            p_response_kind     => p_response_kind,
-            p_response_code     => p_response_code,
-            p_response_info     => p_response_info,
-            p_response_details  => p_response_details,
-            p_response_time     => p_response_time,
-            p_payload_text      => p_payload_text,
-            p_payload_type      => p_payload_type
-         );
-
-      g_log.exit_f(
-         p_function_name => 'apply_Item_Result',
-         p_message_text  => NVL(l_result.result_code, '<NULL>')
-      );
-
-      RETURN l_result;
-   END apply_Item_Result_Impl;
-
-
-   /*
-      Обёртка JDBC. Вызывает apply_Item_Result_Impl и преобразует
-      структурированный результат в p_ret_code и p_ret_info.
+      Передаёт результат и маппер MI_0600 в общий обработчик.
+      Возвращает результат обработки через JDBC-параметры.
    */
    PROCEDURE apply_Item_Result (
       p_request_uuid      IN MI_REQ.EXTERNAL_UUID%TYPE,
@@ -892,17 +827,26 @@ IS
       p_ret_info          OUT VARCHAR2
    )
    IS
-      l_result MI_ResultCtx.exec_Result_t;
+      l_response_kind PLS_INTEGER;
+      l_result        MI_ResultCtx.exec_Result_t;
    BEGIN
       p_ret_code := MI_Item_Result_Api.RET_FAIL;
       p_ret_info := NULL;
+      l_response_kind := p_response_kind;
+
+      g_log.enter_f(
+         p_function_name => 'apply_Item_Result',
+         p_message_text  => 'item_uuid=' || MI_Utils.normalyze_Uuid(p_item_uuid)
+      );
 
       l_result :=
-         apply_Item_Result_Impl(
+         MI_Item_Result_Api.apply_Item_Result(
+            p_item_table        => 'MI_0600',
+            p_payload_mapper    => 'MI_0600_API.MAP_ITEM_RESULT',
             p_request_uuid      => p_request_uuid,
             p_message_uuid      => p_message_uuid,
             p_item_uuid         => p_item_uuid,
-            p_response_kind     => p_response_kind,
+            p_response_kind     => l_response_kind,
             p_response_code     => p_response_code,
             p_response_info     => p_response_info,
             p_response_details  => p_response_details,
@@ -910,6 +854,11 @@ IS
             p_payload_text      => p_payload_text,
             p_payload_type      => p_payload_type
          );
+
+      g_log.exit_f(
+         p_function_name => 'apply_Item_Result',
+         p_message_text  => NVL(l_result.result_code, '<NULL>')
+      );
 
       MI_ResultCtx.export_Jdbc_Result(
          p_result        => l_result,

@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0607_Api
 IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.6} {12.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.7.7} {13.12.2026} Sulimoff$';
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
    RET_OK                 CONSTANT PLS_INTEGER :=  0;
@@ -120,10 +120,10 @@ IS
       /*
          MI_0600.CZIP_NAME имеет глобальный UNIQUE constraint.
 
-         Это технический ключ requestId входящего
-         документа. Исходное имя документа хранится в MI_0600_F.
+         Нормализованный requestId входящего документа входит в технический ключ.
+         Исходное имя документа хранится в MI_0600_F.
       */
-      RETURN CASE p_inf_id WHEN cInf608 THEN 'MI_0608_' ELSE 'MI_0607_' END || MI_Utils.normalyze_Uuid(p_original_req_uuid);
+      RETURN CASE p_inf_id WHEN cInf608 THEN 'MI_0608_' ELSE 'MI_0607_' END || p_original_req_uuid;
    END journal_Name;
 
 
@@ -153,26 +153,6 @@ IS
       END IF;
       
    END set_Item_Result;
-
-
-   /* Проверяет регистрацию requestId входящего DOCUMENT_RECEIVED. */
-   FUNCTION duplicate_Request_Exists (
-      p_inf_id            IN MI_REQ.INF_ID%TYPE,
-      p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE
-   )
-      RETURN BOOLEAN
-   IS
-      l_request_count PLS_INTEGER;
-   BEGIN
-      SELECT COUNT(*)
-        INTO l_request_count
-        FROM MI_REQ r
-       WHERE r.INF_ID = p_inf_id
-         AND r.ORIGINAL_REQ_UUID = p_original_req_uuid;
-
-      RETURN l_request_count > 0;
-      
-   END duplicate_Request_Exists;
 
 
    /* */
@@ -369,7 +349,7 @@ IS
       );
 
       /* Проверяем transport contract до любого DML. */
-      IF l_message_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_message_uuid)
+      IF NOT MI_Utils.is_Uuid(l_message_uuid)
       THEN
          raise_Technical_Error (
             p_code => 'MI_0607_INVALID_MESSAGE_UUID',
@@ -377,7 +357,7 @@ IS
          );
       END IF;
 
-      IF l_original_req_uuid IS NULL OR NOT MI_Utils.is_Uuid(l_original_req_uuid)
+      IF NOT MI_Utils.is_Uuid(l_original_req_uuid)
       THEN
          raise_Technical_Error (
             p_code => 'MI_0607_INVALID_ORIGINAL_UUID',
@@ -393,7 +373,7 @@ IS
          );
       END IF;
 
-      IF l_task_id IS NULL OR NOT MI_Utils.is_Uuid(l_task_id)
+      IF NOT MI_Utils.is_Uuid(l_task_id)
       THEN
          raise_Technical_Error(
             p_code => 'MI_0607_INVALID_TASK_ID',
@@ -423,31 +403,23 @@ IS
          );
       END IF;
 
-      IF p_file_body IS NULL THEN
+      l_file_size := CASE WHEN p_file_body IS NOT NULL THEN DBMS_LOB.getlength(p_file_body) END;
+
+      IF l_file_size IS NULL OR l_file_size = 0 THEN
          raise_Technical_Error(
             p_code => 'MI_0607_FILE_REQUIRED',
             p_info => 'DOCUMENT_RECEIVED.file must not be empty'
          );
       END IF;
 
-      l_file_size := DBMS_LOB.getlength(p_file_body);
-
-      IF l_file_size = 0 THEN
-         raise_Technical_Error(
-            p_code => 'MI_0607_FILE_REQUIRED',
-            p_info => 'DOCUMENT_RECEIVED.file must not be empty'
-         );
-      END IF;
-
-      l_journal_name := journal_Name( p_inf_id, l_original_req_uuid );
-
-      IF MI_request_Api.exists_Original_Request( p_inf_id, l_original_req_uuid ) THEN
+      IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
          
          return_Duplicate_Request( );
          RETURN;
          
       END IF;
 
+      l_journal_name := journal_Name(p_inf_id, l_original_req_uuid);
       MI_Transaction.create_Savepoint(l_own_savepoint);
 
       -- 1. MI_REQ: durable integration journal header.
@@ -474,7 +446,7 @@ IS
          );
             
 
-         IF duplicate_Request_Exists( p_inf_id, l_original_req_uuid ) THEN
+         IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
             return_Duplicate_Request();
             RETURN;
 
@@ -634,9 +606,9 @@ IS
          
       END IF;
 
-      -- 6. Обработка входящего документа в RD_PKG.
+      -- 6. RD_PKG.Parsing временно отключён. Клиенту возвращается parse_result = 1.
       l_err          := NULL;
-      l_parse_result := 1; --NULL;
+      l_parse_result := 1;
 /*
       l_parse_result :=
          RD_PKG.Parsing (
@@ -645,7 +617,7 @@ IS
             pOutFilename => NULL
          );
 */
-      l_log.variable_Value('RD_PKG.Parsing:parse_result', l_parse_result );
+      l_log.variable_Value('parse_result', l_parse_result);
 
       -- Разбор завершился с ошибкой
       IF l_parse_result IS NULL THEN
@@ -721,7 +693,7 @@ IS
          );
             
 
-         IF duplicate_Request_Exists(p_inf_id, l_original_req_uuid) THEN
+         IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
             return_Duplicate_Request();
             RETURN;
          END IF;
