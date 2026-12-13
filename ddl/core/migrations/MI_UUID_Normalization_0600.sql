@@ -1,9 +1,0 @@
--- DDL для пустого стенда 0600 с таблицами MI_REQ, MI_RSP, MI_LOG и MI_0600.
--- Запускать под владельцем таблиц MI, в отдельной сессии SQL*Plus.
-WHENEVER OSERROR EXIT FAILURE ROLLBACK
-WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
-
-SET DEFINE ON
-DEFINE MI_UUID_STAGE_FULL = 0
-@@MI_UUID_Normalization_DDL.sql
-UNDEFINE MI_UUID_STAGE_FULL

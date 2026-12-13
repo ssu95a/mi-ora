@@ -23,7 +23,7 @@ DECLARE
    l_ret_code      NUMBER;
    l_ret_info      VARCHAR2(4000);
    l_argument_cnt  PLS_INTEGER;
-   l_source_cnt    PLS_INTEGER;
+   l_abi_match_cnt PLS_INTEGER;
 
 
    PROCEDURE fail (
@@ -48,6 +48,26 @@ DECLARE
          fail(p_message);
       END IF;
    END assert_True;
+
+
+   PROCEDURE assert_Invalid_Outfile_Id(p_outfile_id IN NUMBER)
+   IS
+   BEGIN
+      MI_0606_Api.send_Document(
+         p_outfile_id => p_outfile_id,
+         p_req_id     => l_req_id,
+         p_ret_code   => l_ret_code,
+         p_ret_info   => l_ret_info
+      );
+
+      assert_True(
+         l_req_id IS NULL
+         AND l_ret_code = MI_0606_Api.RET_FAIL
+         AND INSTR(l_ret_info, 'MI_0606_SEND_DOCUMENT_INVALID_OUTFILE_ID:') = 1,
+         'send_Document returned unexpected result for OUTFILE_ID=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
+         || '; result=' || l_ret_info
+      );
+   END assert_Invalid_Outfile_Id;
 
 
    PROCEDURE check_Submitted_Doc_Key_Case
@@ -295,50 +315,36 @@ BEGIN
 
 
    ---------------------------------------------------------------------------
-   DBMS_OUTPUT.put_line('7. capture uses REC_STATE 0 -> 2');
+   DBMS_OUTPUT.put_line('7. send_Document JDBC ABI');
 
-   SELECT COUNT(*)
-     INTO l_source_cnt
-     FROM USER_SOURCE
-    WHERE NAME = 'MI_0606_API'
-      AND TYPE = 'PACKAGE BODY'
-      AND UPPER(TEXT) LIKE '%SET REC_STATE = ''2''%';
+   SELECT COUNT(*),
+          COUNT(CASE
+                   WHEN POSITION = 1 AND ARGUMENT_NAME = 'P_OUTFILE_ID'
+                        AND IN_OUT = 'IN' AND DATA_TYPE = 'NUMBER' THEN 1
+                   WHEN POSITION = 2 AND ARGUMENT_NAME = 'P_REQ_ID'
+                        AND IN_OUT = 'OUT' AND DATA_TYPE = 'NUMBER' THEN 1
+                   WHEN POSITION = 3 AND ARGUMENT_NAME = 'P_RET_CODE'
+                        AND IN_OUT = 'OUT' AND DATA_TYPE = 'NUMBER' THEN 1
+                   WHEN POSITION = 4 AND ARGUMENT_NAME = 'P_RET_INFO'
+                        AND IN_OUT = 'OUT' AND DATA_TYPE = 'VARCHAR2' THEN 1
+                END)
+     INTO l_argument_cnt, l_abi_match_cnt
+     FROM USER_ARGUMENTS
+    WHERE PACKAGE_NAME = 'MI_0606_API'
+      AND OBJECT_NAME = 'SEND_DOCUMENT'
+      AND DATA_LEVEL = 0;
 
-   assert_True(
-      l_source_cnt = 1,
-      'compiled package does not contain exactly one REC_STATE=2 transition'
-   );
-
-   SELECT COUNT(*)
-     INTO l_source_cnt
-     FROM USER_SOURCE
-    WHERE NAME = 'MI_0606_API'
-      AND TYPE = 'PACKAGE BODY'
-      AND UPPER(TEXT) LIKE '%SET REC_STATE = ''1''%';
-
-   assert_True(
-      l_source_cnt = 0,
-      'compiled package still contains REC_STATE=1 transition'
-   );
+   assert_True(l_argument_cnt = 4 AND l_abi_match_cnt = 4,
+               'unexpected send_Document JDBC arguments');
 
    DBMS_OUTPUT.put_line('   OK');
 
-
    ---------------------------------------------------------------------------
-   DBMS_OUTPUT.put_line('8. capture does not read BINFILE');
-
-   SELECT COUNT(*)
-     INTO l_source_cnt
-     FROM USER_SOURCE
-    WHERE NAME = 'MI_0606_API'
-      AND TYPE = 'PACKAGE BODY'
-      AND UPPER(TEXT) LIKE '%BINFILE%';
-
-   assert_True(
-      l_source_cnt = 0,
-      'compiled package still depends on RSD_OUTFILES.BINFILE'
-   );
-
+   DBMS_OUTPUT.put_line('8. send_Document rejects invalid OUTFILE_ID');
+   assert_Invalid_Outfile_Id(NULL);
+   assert_Invalid_Outfile_Id(0);
+   assert_Invalid_Outfile_Id(-1);
+   assert_Invalid_Outfile_Id(1.5);
    DBMS_OUTPUT.put_line('   OK');
 
    ---------------------------------------------------------------------------

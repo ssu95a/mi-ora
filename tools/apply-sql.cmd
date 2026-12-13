@@ -1,11 +1,11 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 
 rem ---------------------------------------------------------------------------
-rem Apply any SQL file with SQL*Plus.
+rem Run one or more SQL files in one SQL*Plus session.
 rem
 rem Usage:
-rem   apply-sql.cmd <sql-file>
+rem   apply-sql.cmd <sql-file> [<sql-file> ...]
 rem
 rem Connection settings are read from:
 rem   1) file specified by MI_ORA_ENV
@@ -21,13 +21,14 @@ rem ---------------------------------------------------------------------------
 
 if "%~1"=="" goto :usage
 
-set "SQL_FILE=%~f1"
 for %%I in ("%~dp0..") do set "MI_REPO_ROOT=%%~fI"
 
-if not exist "%SQL_FILE%" (
-   echo ERROR: SQL file not found:
-   echo   %SQL_FILE%
-   exit /b 3
+for %%F in (%*) do (
+   if not exist "%%~fF" (
+      echo ERROR: SQL file not found:
+      echo   "%%~fF"
+      exit /b 3
+   )
 )
 
 rem ---------------------------------------------------------------------------
@@ -72,7 +73,8 @@ if "%ORA_SID%"=="" (
    exit /b 7
 )
 
-rem Repository SQL files are UTF-8.
+rem Stored code and smoke scripts are UTF-8. Use a separate run with
+rem ORA_NLS_LANG=.CL8MSWIN1251 for Windows-1251 SQL files.
 if "%NLS_LANG%"=="" set "NLS_LANG=.AL32UTF8"
 
 rem Prefer explicitly configured Instant Client, otherwise use PATH.
@@ -97,11 +99,17 @@ if not "%ORACLE_IC_HOME%"=="" (
    )
 )
 
-rem SQL*Plus writes UTF-8 to the console when NLS_LANG uses AL32UTF8.
-rem Switch cmd.exe to UTF-8 and restore the old code page afterwards.
-for /f "tokens=2 delims=:" %%A in ('chcp') do set "OLD_CP=%%A"
-set "OLD_CP=%OLD_CP: =%"
-chcp 65001 >nul
+rem Match the SQL*Plus client character set for the supported SQL encodings.
+set "SQLPLUS_CP="
+for /f "tokens=2 delims=." %%A in ("x%NLS_LANG%") do (
+   if /I "%%A"=="AL32UTF8" set "SQLPLUS_CP=65001"
+   if /I "%%A"=="CL8MSWIN1251" set "SQLPLUS_CP=1251"
+)
+set "OLD_CP="
+if defined SQLPLUS_CP (
+   for /f "tokens=2 delims=:" %%A in ('chcp') do set /a OLD_CP=%%A >nul
+   chcp %SQLPLUS_CP% >nul
+)
 
 set "RUNNER=%TEMP%\mi-ora-sqlplus-%RANDOM%-%RANDOM%.sql"
 
@@ -130,58 +138,39 @@ rem command line. ECHO is disabled for CONNECT so the password is not printed.
    echo /
    echo.
    echo PROMPT ============================================================
-   echo PROMPT Applying SQL file:
-   echo PROMPT %SQL_FILE%
    echo PROMPT Oracle alias: %ORA_SID%
    echo PROMPT Oracle user:  %ORA_USER%
    echo PROMPT ============================================================
-   echo.
-   echo @"%SQL_FILE%"
-   echo.
-   echo SHOW ERRORS
+   for %%F in (%*) do (
+      echo.
+      echo PROMPT Running "%%~fF"
+      echo @"%%~fF"
+   )
    echo.
    echo DECLARE
-   echo    l_count PLS_INTEGER;
+   echo    l_has_errors BOOLEAN := FALSE;
    echo BEGIN
-   echo    SELECT COUNT^(*^)
-   echo      INTO l_count
-   echo      FROM USER_OBJECTS o
-   echo     WHERE o.status = 'INVALID'
-   echo       AND o.last_ddl_time ^>= TO_DATE^(:MI_RUN_STARTED, 'YYYYMMDDHH24MISS'^)
-   echo       AND EXISTS ^(
-   echo              SELECT 1
-   echo                FROM USER_ERRORS e
-   echo               WHERE e.name = o.object_name
-   echo                 AND e.type = o.object_type
-   echo           ^);
+   echo    FOR e IN ^(
+   echo       SELECT e.name, e.type, e.line, e.position, e.text
+   echo         FROM USER_ERRORS e
+   echo         JOIN USER_OBJECTS o ON o.object_name = e.name AND o.object_type = e.type
+   echo        WHERE e.attribute = 'ERROR'
+   echo          AND o.status = 'INVALID'
+   echo          AND o.last_ddl_time ^>= TO_DATE^(:MI_RUN_STARTED, 'YYYYMMDDHH24MISS'^)
+   echo        ORDER BY e.name, e.type, e.sequence
+   echo    ^) LOOP
+   echo       l_has_errors := TRUE;
+   echo       DBMS_OUTPUT.PUT_LINE^(e.name ^|^| ' [' ^|^| e.type ^|^| '] ' ^|^| e.line ^|^| ':' ^|^| e.position ^|^| ' ' ^|^| e.text^);
+   echo    END LOOP;
    echo.
-   echo    IF l_count ^> 0 THEN
-   echo       FOR r IN ^(
-   echo          SELECT o.object_name, o.object_type
-   echo            FROM USER_OBJECTS o
-   echo           WHERE o.status = 'INVALID'
-   echo             AND o.last_ddl_time ^>= TO_DATE^(:MI_RUN_STARTED, 'YYYYMMDDHH24MISS'^)
-   echo             AND EXISTS ^(
-   echo                    SELECT 1
-   echo                      FROM USER_ERRORS e
-   echo                     WHERE e.name = o.object_name
-   echo                       AND e.type = o.object_type
-   echo                 ^)
-   echo           ORDER BY o.object_name, o.object_type
-   echo       ^) LOOP
-   echo          DBMS_OUTPUT.PUT_LINE^('INVALID: ' ^|^| r.object_name ^|^| ' [' ^|^| r.object_type ^|^| ']'^);
-   echo       END LOOP;
-   echo.
-   echo       RAISE_APPLICATION_ERROR^(
-   echo          -20001,
-   echo          'SQL file created or compiled INVALID objects: ' ^|^| l_count
-   echo       ^);
+   echo    IF l_has_errors THEN
+   echo       RAISE_APPLICATION_ERROR^(-20001, 'Compilation errors in SQL files'^);
    echo    END IF;
    echo END;
    echo /
    echo.
    echo PROMPT ============================================================
-   echo PROMPT SQL file applied successfully
+   echo PROMPT SQL files completed successfully
    echo PROMPT ============================================================
    echo.
    echo EXIT SUCCESS
@@ -226,7 +215,7 @@ exit /b 0
 
 :usage
 echo Usage:
-echo   apply-sql.cmd ^<sql-file^>
+echo   apply-sql.cmd ^<sql-file^> [^<sql-file^> ...]
 echo.
 echo Configuration:
 echo   tools\oracle.env

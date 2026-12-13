@@ -69,7 +69,8 @@ DECLARE
    PROCEDURE call_Duplicate (
       p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
       p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
-      p_file_body         IN MI_0600.BZIP_DATA%TYPE
+      p_file_body         IN MI_0600.BZIP_DATA%TYPE,
+      p_inf_id            IN MI_REQ.INF_ID%TYPE DEFAULT 607
    )
    IS
    BEGIN
@@ -98,7 +99,7 @@ DECLARE
          p_parse_result      => l_parse_result,
          p_ret_code          => l_ret_code,
          p_ret_info          => l_ret_info,
-         p_inf_id            => 607,
+         p_inf_id            => p_inf_id,
          p_outfile_id        => l_outfile_id
       );
 
@@ -128,16 +129,12 @@ DECLARE
 BEGIN
    SAVEPOINT before_mi_0607_smoke;
 
-   BEGIN
-      SELECT 1
-        INTO l_req_count
-        FROM MI_INF
-       WHERE INF_ID = 607;
+   SELECT COUNT(*)
+     INTO l_req_count
+     FROM MI_INF
+    WHERE INF_ID IN (607, 608);
 
-   EXCEPTION
-      WHEN NO_DATA_FOUND THEN
-         fail('MI_INF does not contain required INF_ID=607');
-   END;
+   assert_True(l_req_count = 2, 'MI_INF must contain INF_ID=607 and INF_ID=608');
 
    l_original_req_uuid  := MI_Utils.uuid_V7;
    l_other_request_uuid := MI_Utils.uuid_V7;
@@ -355,6 +352,38 @@ BEGIN
       MI_Utils.uuid_V7,
       l_file_body
    );
+
+   DBMS_OUTPUT.put_line('   OK');
+
+
+   ---------------------------------------------------------------------------
+   DBMS_OUTPUT.put_line('5. a repeated requestId for 608 leaves its journal intact');
+
+   l_result :=
+      MI_Request_Api.create_Request(
+         p_inf_id            => 608,
+         p_original_req_uuid => l_other_request_uuid,
+         p_message_uuid      => l_message_uuid,
+         p_status_cd         => MI_Request_Api.STATUS_DONE
+      );
+   assert_True(MI_ResultCtx.is_Success(l_result),
+               'cannot create 608 fixture: ' || l_result.result_code);
+
+   call_Duplicate(
+      p_original_req_uuid => UPPER(l_other_request_uuid),
+      p_message_uuid      => l_new_message_uuid,
+      p_file_body         => l_file_body,
+      p_inf_id            => 608
+   );
+
+   SELECT COUNT(*), COUNT(i.ITM_ID)
+     INTO l_req_count, l_item_count
+     FROM MI_REQ r
+     LEFT JOIN MI_0600 i ON i.REQ_ID = r.REQ_ID
+    WHERE r.INF_ID = 608
+      AND r.ORIGINAL_REQ_UUID = l_other_request_uuid;
+
+   assert_True(l_req_count = 1 AND l_item_count = 0, 'repeat 608 changed the journal');
 
    DBMS_OUTPUT.put_line('   OK');
 

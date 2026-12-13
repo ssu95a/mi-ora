@@ -1,5 +1,5 @@
 -- SQL*Plus, test database, two sessions in the same schema.
--- Run @tests/smoke/MI_0600_Inbox_Api_race.sql <fresh-uuid> A C in session A.
+-- Run @tests/manual/MI_0600_Inbox_Api_race.sql <fresh-uuid> A C in session A.
 -- At the pause run the same command with B C in session B (same UUID).
 -- B must wait for A. Press Enter in A so A commits. B must report RET_EXISTS.
 -- Press Enter when B reaches its own pause to complete the test.

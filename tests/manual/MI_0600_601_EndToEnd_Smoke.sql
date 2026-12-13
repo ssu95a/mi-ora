@@ -1,9 +1,16 @@
--- Run the entire block in the IDE SQL Window with DBMS Output enabled.
--- Use a clean Oracle session as the MI owner and an already captured request.
+-- Run in SQL*Plus as the MI owner on a test database, with a captured request.
+-- Mode 1 publishes one request to the configured Multi-Bus test transport.
+
+SET SERVEROUTPUT ON SIZE UNLIMITED
+SET VERIFY OFF
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+
+ACCEPT MI601_REQ_ID NUMBER PROMPT 'Test REQ_ID: '
+ACCEPT MI601_SEND NUMBER DEFAULT 0 PROMPT 'Mode 0 = status, 1 = send [0]: '
 
 DECLARE
-   l_req_id    CONSTANT NUMBER := 0; -- Replace with the actual REQ_ID.
-   l_send      CONSTANT NUMBER := 0; -- 0 = status only, 1 = one approved NEW/601 send.
+   l_req_id    CONSTANT NUMBER := &MI601_REQ_ID;
+   l_send      CONSTANT NUMBER := &MI601_SEND;
    l_result    MI_ResultCtx.exec_Result_t;
    l_exception VARCHAR2(4000);
 
@@ -124,3 +131,7 @@ BEGIN
       DBMS_OUTPUT.PUT_LINE('PUBLISH_SMOKE=CHECK_REQUIRED. Use mode 0 to check again');
    END IF;
 END;
+/
+
+UNDEFINE MI601_REQ_ID
+UNDEFINE MI601_SEND

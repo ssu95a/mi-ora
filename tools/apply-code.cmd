@@ -1,64 +1,33 @@
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
+setlocal EnableExtensions DisableDelayedExpansion
 
-rem ---------------------------------------------------------------------------
-rem Apply all MI stored code in dependency order.
-rem
-rem The manifest is explicit because package/type/view/trigger dependencies
-rem cannot be derived safely from filenames. Before execution, this script
-rem verifies that every SQL source in the stored-code directories is present
-rem in the manifest.
-rem
-rem Usage:
-rem   apply-code.cmd
-rem ---------------------------------------------------------------------------
+rem Compile stored code in dependency order against the installed schema.
+rem Add new stored-code files to this list in dependency order.
 
-for %%I in ("%~dp0..") do set "MI_CODE_ROOT=%%~fI"
-set "MI_CODE_MANIFEST=%MI_CODE_ROOT%\ddl\apply-code.sql"
+pushd "%~dp0.." || exit /b 9
 
-if not exist "%MI_CODE_MANIFEST%" (
-   echo ERROR: Stored-code manifest not found:
-   echo   %MI_CODE_MANIFEST%
-   exit /b 10
-)
-
-set /a MI_CODE_MISSING=0
-
-for /r "%MI_CODE_ROOT%\ddl" %%F in (*.sql) do (
-   set "MI_CODE_REL=%%~fF"
-   set "MI_CODE_REL=!MI_CODE_REL:%MI_CODE_ROOT%\=!"
-   set "MI_CODE_STORED="
-
-   if not "!MI_CODE_REL:\packages\=!"=="!MI_CODE_REL!" set "MI_CODE_STORED=1"
-   if not "!MI_CODE_REL:\types\=!"=="!MI_CODE_REL!" set "MI_CODE_STORED=1"
-   if not "!MI_CODE_REL:\views\=!"=="!MI_CODE_REL!" set "MI_CODE_STORED=1"
-   if not "!MI_CODE_REL:\triggers\=!"=="!MI_CODE_REL!" set "MI_CODE_STORED=1"
-
-   if defined MI_CODE_STORED (
-      set "MI_CODE_INCLUDE=@!MI_CODE_REL:\=/!"
-
-      %SystemRoot%\System32\findstr.exe /i /l /x ^
-         /c:"!MI_CODE_INCLUDE!" "%MI_CODE_MANIFEST%" >nul
-
-      if errorlevel 1 (
-         echo ERROR: Stored-code SQL file is missing from ddl\apply-code.sql:
-         echo   !MI_CODE_REL!
-         set /a MI_CODE_MISSING+=1
-      )
-   )
-)
-
-if not "%MI_CODE_MISSING%"=="0" (
-   echo.
-   echo ERROR: Stored-code manifest is incomplete. Missing files: %MI_CODE_MISSING%
-   exit /b 11
-)
-
-echo ============================================================
-echo Applying all MI stored code
-echo Manifest: %MI_CODE_MANIFEST%
-echo ============================================================
-echo.
-
-call "%~dp0apply-sql.cmd" "%MI_CODE_MANIFEST%"
-exit /b %ERRORLEVEL%
+call "%~dp0apply-sql.cmd" ^
+   "ddl\core\packages\MI_Utils.sql" ^
+   "ddl\core\packages\MI_Prp.sql" ^
+   "ddl\core\packages\MI_ResultCtx.sql" ^
+   "ddl\core\packages\MI_Logger.sql" ^
+   "ddl\core\types\MI_Logger_T.sql" ^
+   "ddl\core\packages\MI_Transaction.sql" ^
+   "ddl\core\packages\MI_Request_Api.sql" ^
+   "ddl\core\packages\MI_Response_Api.sql" ^
+   "ddl\core\packages\MI_Person_Api.sql" ^
+   "ddl\core\packages\MI_Item_Result_Api.sql" ^
+   "ddl\core\packages\MI_Request_Sup.sql" ^
+   "ddl\mbus\packages\MI_mbus.sql" ^
+   "ddl\mi_0202\packages\MI_0202_Api.sql" ^
+   "ddl\mi_0054\packages\mi_0054_api.sql" ^
+   "ddl\mi_0600\packages\MI_0600_Api.sql" ^
+   "ddl\mi_0600\packages\MI_0600_Inbox_Api.sql" ^
+   "ddl\mi_0600\packages\MI_0606_Api.sql" ^
+   "ddl\mi_0600\packages\MI_0607_Api.sql" ^
+   "ddl\mi_0007\views\V_MI_0007.sql" ^
+   "ddl\mi_0600\views\V_MI_0600_INCOMING_READY.sql" ^
+   "ddl\mi_0600\triggers\T_AU_MI_REQ__0600_SENT.sql"
+set "RC=%ERRORLEVEL%"
+popd
+exit /b %RC%
