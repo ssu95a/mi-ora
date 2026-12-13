@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_Request_Sup
 IS
 
    VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.1.0} {02.12.2026} Sulimoff$';
+      '$Id: {1.1.1} {13.12.2026} Sulimoff$';
 
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
@@ -247,7 +247,7 @@ IS
       IF p_item_table IS NOT NULL THEN
          IF p_payload_text IS NULL
             OR DBMS_LOB.getlength(p_payload_text) = 0
-            OR REGEXP_LIKE(DBMS_LOB.SUBSTR(p_payload_text, 4000, 1), '^[[:space:]]*$')
+            OR REGEXP_LIKE(p_payload_text, '^[[:space:]]*$')
          THEN
             MI_ResultCtx.raise_Error(
                p_code => 'REQUEST_SUP_INVALID_PAYLOAD',

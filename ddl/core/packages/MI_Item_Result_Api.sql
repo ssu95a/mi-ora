@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Item_Result_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.5} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.6} {13.12.2026} Sulimoff$';
 
 
    /*
@@ -70,8 +70,9 @@ IS
                                failure/conflict.
 
       Package не выполняет COMMIT. Транзакцией управляет вызывающая сторона.
-      Локальный rollback выполняется только через DCL.SavePoint/RollBack;
-      поведение при вызове из trigger определяется общим DCL contract.
+      Локальный откат выполняется через MI_Transaction.rollback_Savepoint.
+      При его сбое вызывающая сторона получает savepoint_Failed_Exc
+      и должна выполнить ROLLBACK транзакции.
    */
    FUNCTION apply_Item_Result (
       p_item_table        IN VARCHAR2,
@@ -587,7 +588,7 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            MI_Transaction.rollback_And_Warn(
+            MI_Transaction.rollback_Savepoint(
                p_name => l_savepoint_name,
                p_log  => l_log
             );
@@ -607,7 +608,7 @@ IS
 
       IF l_status_cd NOT IN ( MI_Request_Api.STATUS_SENT, MI_Request_Api.STATUS_DONE )
       THEN
-         MI_Transaction.rollback_And_Warn(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -642,7 +643,7 @@ IS
 
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
-            MI_Transaction.rollback_And_Warn(
+            MI_Transaction.rollback_Savepoint(
                p_name => l_savepoint_name,
                p_log  => l_log
             );
@@ -665,12 +666,11 @@ IS
       );
 
 
-      -- Полученный рельтат
+      -- Завершить запрос может только повтор уже применённого сообщения.
       IF l_current_message IS NOT NULL THEN
-         
-         try_Complete_Request();
-
          IF l_current_message = MI_Utils.normalyze_Uuid(p_message_uuid) THEN
+            try_Complete_Request();
+
             l_log.info(
                p_message_text => 'Item result already applied',
                p_action_code  => 'already_applied'
@@ -689,6 +689,11 @@ IS
                   p_request_completed  => l_request_completed
                );
          END IF;
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_savepoint_name,
+            p_log  => l_log
+         );
 
          l_log.warn(
             p_message_text => 'Item result conflicts with another message',
@@ -712,7 +717,7 @@ IS
 
       IF l_status_cd = MI_Request_Api.STATUS_DONE THEN
          
-         MI_Transaction.rollback_And_Warn(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -750,19 +755,21 @@ IS
                      OUT l_ires_code,
                      OUT l_cres_info;
          EXCEPTION
+            WHEN MI_Transaction.savepoint_Failed_Exc THEN
+               RAISE;
+
             WHEN OTHERS THEN
                l_sqlcode := SQLCODE;
                l_sqlerrm := SQLERRM;
-
-               MI_Transaction.rollback_And_Warn(
-                  p_name => l_savepoint_name,
-                  p_log  => l_log
-               );
-
                l_log.error(
                   p_message_text => 'Item payload mapping failed',
                   p_action_code  => 'map_payload',
                   p_details_text => TO_CLOB(l_sqlerrm)
+               );
+
+               MI_Transaction.rollback_Savepoint(
+                  p_name => l_savepoint_name,
+                  p_log  => l_log
                );
 
                l_result :=
@@ -780,7 +787,7 @@ IS
 
 
          IF l_ires_code IS NULL THEN
-            MI_Transaction.rollback_And_Warn(
+            MI_Transaction.rollback_Savepoint(
                p_name => l_savepoint_name,
                p_log  => l_log
             );
@@ -839,7 +846,7 @@ IS
       l_row_count := SQL%ROWCOUNT;
 
       IF l_row_count <> 1 THEN
-         MI_Transaction.rollback_And_Warn(
+         MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
             p_log  => l_log
          );
@@ -892,15 +899,15 @@ IS
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         MI_Transaction.rollback_And_Warn(
-            p_name => l_savepoint_name,
-            p_log  => l_log
-         );
-
          l_log.error(
             p_message_text => 'apply_Item_Result failed',
             p_action_code  => 'apply_result',
             p_details_text => TO_CLOB(l_sqlerrm)
+         );
+
+         MI_Transaction.rollback_Savepoint(
+            p_name => l_savepoint_name,
+            p_log  => l_log
          );
 
          l_result :=
