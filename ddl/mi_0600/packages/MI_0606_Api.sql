@@ -232,7 +232,7 @@ IS
    cJournalPrefix CONSTANT VARCHAR2(8) := 'MI_0606_';
 
    /* Глобальный logger для простых операций без локального context. */
-   g_log MI_Logger_T := MI_Logger_T( p_logger_name => cLogger, p_package_name => $$PLSQL_UNIT );
+   g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name => cLogger, p_package_name => $$PLSQL_UNIT );
 
 
    /* */
@@ -274,7 +274,11 @@ IS
       l_is_ambiguous     BOOLEAN := FALSE;
       
    BEGIN
-      
+      g_log.enter_f(
+         'send_Document',
+         'p_outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
+      );
+
       p_req_Id   := NULL;
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
@@ -613,8 +617,13 @@ IS
    )
    IS
       l_journal_name MI_0600.CZIP_NAME%TYPE;
+      l_log          MI_Logger_T := g_log;
    BEGIN
-      
+      l_log.enter_f(
+         'prepare_Send_Document',
+         'p_req_id=' || NVL(TO_CHAR(p_req_id), '<NULL>')
+      );
+
       p_task_id    := NULL;
       p_doc_key    := NULL;
       p_doc_type   := NULL;
@@ -632,7 +641,7 @@ IS
          );
       END IF;
 
-      g_log.context( p_inf_Id => cInfId, p_req_id => p_req_id );
+      l_log.context( p_inf_Id => cInfId, p_req_id => p_req_id );
 
       BEGIN
          
@@ -694,7 +703,7 @@ IS
       p_ret_code   := RET_OK;
       p_ret_info   := 'SEND_DOCUMENT prepared';
 
-      g_log.debug (
+      l_log.debug (
          p_message_text => 'SEND_DOCUMENT prepared',
          p_action_code  => 'prepare',
          p_details_text => TO_CLOB('req_id=' || p_req_id)
@@ -702,7 +711,7 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         g_log.error(
+         l_log.error(
             p_message_text => 'prepare_Send_Document failed',
             p_action_code  => 'prepare',
             p_details_text => TO_CLOB( SQLERRM || CHR(10) || DBMS_UTILITY.format_error_backtrace )
@@ -959,7 +968,15 @@ IS
 
       
    BEGIN
-   
+      l_log.enter_f(
+         'apply_Document_Submitted',
+         'p_request_uuid=' || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
+         || ', p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_doc_key=' || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
+         || ', p_status=' || NVL(SUBSTR(p_status, 1, 64), '<NULL>')
+         || ', p_response_time=' || NVL(TO_CHAR(p_response_time, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM'), '<NULL>')
+      );
+
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1159,7 +1176,15 @@ IS
       l_log             MI_Logger_T := g_log;
       
    BEGIN
-   
+      l_log.enter_f(
+         'apply_Document_Status',
+         'p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_doc_key=' || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
+         || ', p_state=' || NVL(SUBSTR(p_state, 1, 64), '<NULL>')
+         || ', p_message=' || NVL(SUBSTR(p_message, 1, 160), '<NULL>')
+         || ', p_response_time=' || NVL(TO_CHAR(p_response_time, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM'), '<NULL>')
+      );
+
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1355,7 +1380,15 @@ IS
 
       
    BEGIN
-      
+      l_log.enter_f(
+         'apply_Fault',
+         'p_request_uuid=' || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
+         || ', p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_fault_code=' || NVL(SUBSTR(p_fault_code, 1, 100), '<NULL>')
+         || ', p_details=' || NVL(SUBSTR(p_details, 1, 160), '<NULL>')
+         || ', p_response_time=' || NVL(TO_CHAR(p_response_time, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM'), '<NULL>')
+      );
+
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1693,6 +1726,11 @@ IS
 
       l_sqlerrm         VARCHAR2(2000);
    BEGIN
+      g_log.enter_f(
+         'create_Request',
+         'p_outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
+      );
+
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1888,7 +1926,8 @@ IS
             FOR 
                 UPDATE SKIP LOCKED;
    BEGIN
-      
+      l_log.enter_f('capture_Pending');
+
       p_captured_count := 0;
       p_skipped_count  := 0;
       p_ret_code       := RET_FAIL;
@@ -1931,7 +1970,10 @@ IS
          );
       END IF;
 
-      l_log.enter_f( p_function_name => 'capture_Pending', p_message_text  => 'max_count=' || l_max_count || ', scan_max=' || l_scan_max );
+      l_log.trace(
+         p_message_text => 'capture_Pending: max_count=' || l_max_count || ', scan_max=' || l_scan_max,
+         p_action_code  => 'capture_settings'
+      );
 
       -- Technical failure должен удалить весь batch этого вызова.
       MI_Transaction.create_Savepoint(l_savepoint_name);

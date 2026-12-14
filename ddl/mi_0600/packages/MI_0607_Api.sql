@@ -311,6 +311,18 @@ IS
 
 
    BEGIN
+      l_log.enter_f(
+         'process_Document_Received',
+         'p_inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
+         || ', p_original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
+         || ', p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_correlation_id=' || NVL(SUBSTR(p_correlation_id, 1, 64), '<NULL>')
+         || ', p_task_id=' || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')
+         || ', p_doc_type=' || NVL(SUBSTR(p_doc_type, 1, 64), '<NULL>')
+         || ', p_doc_date=' || NVL(TO_CHAR(p_doc_date, 'YYYY-MM-DD"T"HH24:MI:SS'), '<NULL>')
+         || ', p_file_name=' || NVL(SUBSTR(p_file_name, 1, 128), '<NULL>')
+         || ', p_file_body=' || CASE WHEN p_file_body IS NULL THEN '<NULL>' ELSE '<BLOB>' END
+      );
 
       -- OUT defaults
       p_req_id       := NULL;
@@ -341,11 +353,6 @@ IS
       l_log.context (
          p_inf_id         => p_inf_id,
          p_correlation_id => l_input_correlation
-      );
-
-      l_log.enter_f (
-         p_function_name => 'process_Document_Received',
-         p_message_text  => 'task_id=' || l_task_id || ', file=' || l_file_name
       );
 
       /* Проверяем transport contract до любого DML. */
