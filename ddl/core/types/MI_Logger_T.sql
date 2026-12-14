@@ -1,3 +1,4 @@
+-- $Id: {1.1.0} {14.12.2026} Sulimoff$
 CREATE OR REPLACE TYPE MI_Logger_T FORCE AS OBJECT
 (
    /*

@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Request_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.2.7} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) :=  '$Id: {1.3.0} {14.12.2026} Sulimoff$';
 
 
    SUBTYPE Status_t IS PLS_INTEGER RANGE -1 .. 3;

@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Logger
 AS
   
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {14.12.2026} Sulimoff$';
 
    -- Уровни логирования.
    --
@@ -287,7 +287,7 @@ END MI_Logger;
 CREATE OR REPLACE PACKAGE BODY MI_Logger
 AS
 
-   cVersion CONSTANT VARCHAR2(100) := 'MI_Logger 1.3.2';
+   cVersion CONSTANT VARCHAR2(100) := 'MI_Logger 1.4.0';
 
    g_log_enabled BOOLEAN     := TRUE;
    

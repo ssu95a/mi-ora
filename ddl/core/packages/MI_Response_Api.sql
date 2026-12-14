@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Response_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.1} {19.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
 
 
    /*

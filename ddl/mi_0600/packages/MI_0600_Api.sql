@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.7} {13.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;

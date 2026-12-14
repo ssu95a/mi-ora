@@ -1,6 +1,6 @@
 CREATE OR REPLACE PACKAGE MI_ResultCtx
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {10.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.0} {14.12.2026} Sulimoff$';
 
    cResult_Success CONSTANT VARCHAR2(100) := 'SUCCESS';
    cResult_Error   CONSTANT VARCHAR2(100) := 'ERROR';

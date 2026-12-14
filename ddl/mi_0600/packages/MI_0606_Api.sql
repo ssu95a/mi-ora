@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.7} {13.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.0} {14.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;

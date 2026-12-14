@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_Request_Sup
 IS
 
    VERSION CONSTANT VARCHAR2(100) :=
-      '$Id: {1.1.1} {13.12.2026} Sulimoff$';
+      '$Id: {1.2.0} {14.12.2026} Sulimoff$';
 
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;

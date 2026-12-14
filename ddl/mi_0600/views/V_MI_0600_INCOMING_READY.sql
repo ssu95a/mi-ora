@@ -1,3 +1,4 @@
+-- $Id: {1.1.0} {14.12.2026} Sulimoff$
 -- Oracle 12.1. Metadata for a bounded poll ordered by READY_AT, ITM_ID.
 
 CREATE OR REPLACE VIEW V_MI_0600_INCOMING_READY AS

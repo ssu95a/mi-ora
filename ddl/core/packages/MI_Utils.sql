@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_Utils
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {14.12.2026} Sulimoff$';
 
 
    -- Набор - map, именованных параметров.

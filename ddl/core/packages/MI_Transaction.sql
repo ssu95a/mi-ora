@@ -7,7 +7,7 @@ IS
    */
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {09.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
 
    savepoint_Failed_Exc EXCEPTION;
    PRAGMA EXCEPTION_INIT(savepoint_Failed_Exc, -20003);

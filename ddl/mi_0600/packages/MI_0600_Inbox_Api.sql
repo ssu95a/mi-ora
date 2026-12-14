@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.3} {13.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
 
    /*
       Регистрирует и публикует ZIP для 602/604/612 в транзакции caller.
