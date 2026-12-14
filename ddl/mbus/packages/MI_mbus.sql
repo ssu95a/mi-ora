@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_mbus
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {14.12.2026} Sulimoff$';
 
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
    RESULT_ALREADY_SENT        CONSTANT VARCHAR2(100) := 'ALREADY_SENT';
@@ -349,6 +349,11 @@ IS
                               || '; location=' || NVL(l_location, 'MI_mbus.call_Transport')
                               || '; action='   || p_expected_action
                               || '; bus_correlation_id=' || l_correlation
+                              || '; request_queue=' || p_request_queue
+                              || '; response_queue=' || p_response_queue
+                              || '; session_user=' || SYS_CONTEXT('USERENV', 'SESSION_USER')
+                              || '; current_schema=' || SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
+                              || '; service_name=' || SYS_CONTEXT('USERENV', 'SERVICE_NAME')
                               || '; bus_result_code=' || TO_CHAR(l_bus_result)
                               || '; cause_code=' || p_result.cause_code
                               || '; cause_info=' || p_result.cause_info)
