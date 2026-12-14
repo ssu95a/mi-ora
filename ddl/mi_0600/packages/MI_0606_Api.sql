@@ -274,18 +274,16 @@ IS
       l_is_ambiguous     BOOLEAN := FALSE;
       
    BEGIN
-      g_log.enter_f(
-         'send_Document',
-         'p_outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
-      );
+   
+      g_log.enter_f( 'send_Document', 'p_outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>' ) );
 
       p_req_Id   := NULL;
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
-      IF p_outfile_Id IS NULL OR p_outfile_Id <= 0 OR p_outfile_Id <> TRUNC(p_outfile_Id)
+      IF p_outfile_Id IS NULL
       THEN
-         p_ret_info := 'MI_0606_SEND_DOCUMENT_INVALID_OUTFILE_ID: p_outfile_id must be a positive integer';
+         p_ret_info := 'MI_0606_SEND_DOCUMENT_INVALID_OUTFILE_ID: p_outfile_id is null';
          RETURN;
       END IF;
 
@@ -296,13 +294,16 @@ IS
           WHERE ID = p_outfile_id;
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
+            
             p_ret_info := 'RSD_OUTFILES row not found: id=' || p_outfile_id;
+            g_log.warn( p_ret_info );
+            
             RETURN;
       END;
 
       l_parameters := '{"outfile_id":' || TO_CHAR( l_outfile_id, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''' )  || '}';
 
-      MI_mbus.send_Command(
+      MI_mbus.send_Command (
          p_result     => l_result,
          p_inf_id     => cInfId,
          p_action     => 'send_document',
@@ -449,29 +450,22 @@ IS
    FUNCTION capture_Enabled
       RETURN BOOLEAN
    IS
-      l_value VARCHAR2(32767);
    BEGIN
-      l_value :=
-         TRIM(
-            MI_Prp.get_Inf_Property(
-               p_inf_id    => cInfId,
-               p_prp_id    => 'ENABLED',
-               p_def_value => '1'
-            )
-         );
-
-      IF l_value = '1' THEN
-         RETURN TRUE;
-      END IF;
-
-      IF l_value = '0' THEN
-         RETURN FALSE;
-      END IF;
-
-      raise_Technical_Error(
-         p_code => 'MI_0606_INVALID_CAPTURE_PROPERTY',
-         p_info => 'Invalid ENABLED=' || NVL(l_value, '<NULL>') || '; expected 0 or 1'
+   
+      RETURN MI_Utils.to_Bool (
+         MI_Prp.get_Inf_Property (
+            p_inf_id    => cInfId,
+            p_prp_id    => 'ENABLED',
+            p_def_value => '1'
+         )
       );
+
+   EXCEPTION
+      WHEN VALUE_ERROR THEN
+           raise_Technical_Error(
+               p_code => 'MI_0606_INVALID_CAPTURE_PROPERTY',
+               p_info => 'Invalid ENABLED=' || NVL(l_value, '<NULL>') || '; expected 0 or 1'
+           );
 
       RETURN FALSE; -- unreachable
       
@@ -619,7 +613,8 @@ IS
       l_journal_name MI_0600.CZIP_NAME%TYPE;
       l_log          MI_Logger_T := g_log;
    BEGIN
-      l_log.enter_f(
+   
+      l_log.enter_f (
          'prepare_Send_Document',
          'p_req_id=' || NVL(TO_CHAR(p_req_id), '<NULL>')
       );
@@ -964,17 +959,16 @@ IS
       l_savepoint       DCL.T_Name;
 
       l_log             MI_Logger_T := g_log;
-
-
-      
+     
    BEGIN
-      l_log.enter_f(
+   
+      l_log.enter_f (
          'apply_Document_Submitted',
-         'p_request_uuid=' || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
+         'p_request_uuid='      || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
          || ', p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
-         || ', p_doc_key=' || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
-         || ', p_status=' || NVL(SUBSTR(p_status, 1, 64), '<NULL>')
-         || ', p_response_time=' || NVL(TO_CHAR(p_response_time, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM'), '<NULL>')
+         || ', p_doc_key='      || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
+         || ', p_status='       || NVL(SUBSTR(p_status, 1, 64), '<NULL>')
+         || ', p_response_time='|| NVL(TO_CHAR(p_response_time, 'YYYY-MM-DD"T"HH24:MI:SS.FF9TZH:TZM'), '<NULL>')
       );
 
       p_req_id   := NULL;

@@ -157,6 +157,7 @@ IS
 
    /* */
    PROCEDURE process_Document_Received (
+   
       p_original_req_uuid IN MI_REQ.ORIGINAL_REQ_UUID%TYPE,
       p_message_uuid      IN MI_REQ.MESSAGE_UUID%TYPE,
       p_correlation_id    IN MI_REQ.CORRELATION_ID%TYPE,
@@ -311,15 +312,16 @@ IS
 
 
    BEGIN
-      l_log.enter_f(
+   
+      l_log.context( p_inf_id => p_inf_id, p_correlation_id => p_correlation_id );
+   
+      l_log.enter_f (
          'process_Document_Received',
-         'p_inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
-         || ', p_original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
-         || ', p_message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
-         || ', p_correlation_id=' || NVL(SUBSTR(p_correlation_id, 1, 64), '<NULL>')
-         || ', p_task_id=' || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')
-         || ', p_doc_type=' || NVL(SUBSTR(p_doc_type, 1, 64), '<NULL>')
-         || ', p_doc_date=' || NVL(TO_CHAR(p_doc_date, 'YYYY-MM-DD"T"HH24:MI:SS'), '<NULL>')
+         ', p_original_req_uuid=' || NVL( SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
+         || ', p_message_uuid='      || NVL( SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_task_id='   || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')
+         || ', p_doc_type='  || NVL(SUBSTR(p_doc_type, 1, 64), '<NULL>')
+         || ', p_doc_date='  || NVL(TO_CHAR(p_doc_date, 'YYYY-MM-DD"T"HH24:MI:SS'), '<NULL>')
          || ', p_file_name=' || NVL(SUBSTR(p_file_name, 1, 128), '<NULL>')
          || ', p_file_body=' || CASE WHEN p_file_body IS NULL THEN '<NULL>' ELSE '<BLOB>' END
       );
@@ -347,7 +349,7 @@ IS
       l_original_req_uuid := MI_Utils.normalyze_Uuid(p_original_req_uuid);
       l_input_correlation := MI_Utils.normalyze_Uuid(p_correlation_id);
       l_task_id           := TRIM(p_task_id);
-      l_doc_type          := UPPER(TRIM(p_doc_type));
+      -- l_doc_type          := UPPER(TRIM(p_doc_type));
       l_file_name         := TRIM(p_file_name);
 
       l_log.context (
@@ -388,14 +390,15 @@ IS
          );
       END IF;
 
-
+      /*
       IF l_doc_type IS NULL OR l_doc_type NOT IN ('UNO', 'UPO') THEN
          raise_Technical_Error(
             p_code => 'MI_0607_INVALID_DOC_TYPE',
             p_info => 'Unsupported DOCUMENT_RECEIVED.docType=' || NVL(l_doc_type, '<NULL>') || '; expected UNO or UPO'
          );
       END IF;
-
+      */
+      
       IF p_doc_date IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0607_DOC_DATE_REQUIRED',
@@ -427,6 +430,7 @@ IS
       END IF;
 
       l_journal_name := journal_Name(p_inf_id, l_original_req_uuid);
+      
       MI_Transaction.create_Savepoint(l_own_savepoint);
 
       -- 1. MI_REQ: durable integration journal header.
@@ -576,9 +580,9 @@ IS
       END IF;
 
       -- 4. Payload docType must match the type detected from JSON content.
+      /*
       l_file_type := UPPER(TRIM(l_file_type));
       
-      /*
       IF l_file_type IS NULL OR l_file_type <> l_doc_type
       THEN
 
@@ -624,7 +628,7 @@ IS
             pOutFilename => NULL
          );
 
-      l_log.variable_Value('parse_result', l_parse_result);
+      l_log.variable_Value( 'RD_PKG.Parsing:parse_result', nvl( to_char( l_parse_result), '<NULL>' ) );
 
       -- Разбор завершился с ошибкой
       IF l_parse_result IS NULL THEN
@@ -697,7 +701,6 @@ IS
             p_name => l_own_savepoint,
             p_log  => l_log
          );
-            
 
          IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
             return_Duplicate_Request();
