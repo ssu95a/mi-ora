@@ -716,12 +716,15 @@ IS
          RAISE;
 
       WHEN OTHERS THEN
-         l_sqlerrm     := SQLERRM;
-
-         l_log.error (
-            p_message_text => 'process_Document_Received failed',
-            p_action_code  => 'process',
-            p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace )
+         l_log.log_Exception(
+            p_function_name => 'process_Document_Received',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'process',
+            p_details_text  => 'inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
+                               || ', original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
+                               || ', message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+                               || ', task_id=' || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')
          );
 
          MI_Transaction.rollback_Savepoint(

@@ -381,6 +381,14 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
+         g_log.log_Exception(
+            p_function_name => 'send_Document',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'send_document',
+            p_details_text  => 'outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
+         );
+
          p_ret_code := RET_FAIL;
          p_ret_info := SUBSTR( 'MI_0606_SEND_DOCUMENT_FAILED: ' || SQLERRM, 1, 4000 );
          
@@ -706,10 +714,12 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_log.error(
-            p_message_text => 'prepare_Send_Document failed',
-            p_action_code  => 'prepare',
-            p_details_text => TO_CLOB( SQLERRM || CHR(10) || DBMS_UTILITY.format_error_backtrace )
+         l_log.log_Exception(
+            p_function_name => 'prepare_Send_Document',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'prepare',
+            p_details_text  => 'req_id=' || NVL(TO_CHAR(p_req_id), '<NULL>')
          );
 
          RAISE;
@@ -1124,10 +1134,15 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_log.error (
-            p_message_text => 'apply_Document_Submitted failed',
-            p_action_code  => 'submitted',
-            p_details_text => TO_CLOB( SQLERRM || CHR(10) || DBMS_UTILITY.format_error_backtrace )
+         l_log.log_Exception(
+            p_function_name => 'apply_Document_Submitted',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'submitted',
+            p_details_text  => 'request_uuid=' || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
+                               || ', message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+                               || ', doc_key=' || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
+                               || ', status=' || NVL(SUBSTR(p_status, 1, 64), '<NULL>')
          );
 
          MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log  );
@@ -1327,16 +1342,15 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         
-         l_log.error (
-            p_message_text => 'apply_Document_Status failed',
-            p_action_code  => 'document_status',
-            p_details_text => 
-                  TO_CLOB ( 
-                     SQLERRM 
-                     || CHR(10) 
-                     || DBMS_UTILITY.format_error_backtrace
-                  )
+         l_log.log_Exception(
+            p_function_name => 'apply_Document_Status',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'document_status',
+            p_details_text  => 'message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+                               || ', doc_key=' || NVL(SUBSTR(p_doc_key, 1, 64), '<NULL>')
+                               || ', state=' || NVL(SUBSTR(p_state, 1, 64), '<NULL>')
+                               || ', outfile_id=' || NVL(TO_CHAR(l_outfile_id), '<NULL>')
          );
 
          MI_Transaction.rollback_Savepoint( p_name => l_savepoint, p_log  => l_log );
@@ -1490,10 +1504,14 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_log.error(
-            p_message_text => 'apply_Fault failed',
-            p_action_code  => 'fault',
-            p_details_text => TO_CLOB( SQLERRM || CHR(10)  || DBMS_UTILITY.format_error_backtrace  )
+         l_log.log_Exception(
+            p_function_name => 'apply_Fault',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'fault',
+            p_details_text  => 'request_uuid=' || NVL(SUBSTR(p_request_uuid, 1, 64), '<NULL>')
+                               || ', message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+                               || ', fault_code=' || NVL(SUBSTR(p_fault_code, 1, 100), '<NULL>')
          );
 
          MI_Transaction.rollback_Savepoint(
@@ -1717,8 +1735,6 @@ IS
       l_existing_itm    MI_0600.ITM_ID%TYPE;
 
       l_savepoint_name  DCL.T_Name;
-
-      l_sqlerrm         VARCHAR2(2000);
    BEGIN
       g_log.enter_f(
          'create_Request',
@@ -1848,16 +1864,14 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_sqlerrm := SQLERRM;
-
-         g_log.error(
-            p_message_text => 'create_Request failed',
-            p_action_code  => 'create',
-            p_details_text => TO_CLOB(
-                     l_sqlerrm
-                  || CHR(10)
-                  || DBMS_UTILITY.format_error_backtrace
-               )
+         g_log.log_Exception(
+            p_function_name => 'create_Request',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'create',
+            p_details_text  => 'outfile_id=' || NVL(TO_CHAR(p_outfile_id), '<NULL>')
+                               || ', req_id=' || NVL(TO_CHAR(p_req_id), '<NULL>')
+                               || ', itm_id=' || NVL(TO_CHAR(p_itm_id), '<NULL>')
          );
 
          MI_Transaction.rollback_Savepoint(
@@ -1896,7 +1910,6 @@ IS
       l_scanned_count     PLS_INTEGER := 0;
 
       l_savepoint_name    DCL.T_Name;
-      l_sqlerrm           VARCHAR2(2000);
 
       l_log               MI_Logger_T := g_log;
 
@@ -2096,25 +2109,19 @@ IS
 
    EXCEPTION
       WHEN OTHERS THEN
-         l_sqlerrm := SQLERRM;
+         l_log.log_Exception(
+            p_function_name => 'capture_Pending',
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => 'capture',
+            p_details_text  => 'outfile_id=' || NVL(TO_CHAR(l_source.id), '<NULL>')
+                               || ', captured_before_failure=' || NVL(TO_CHAR(p_captured_count), '<NULL>')
+                               || ', scanned=' || TO_CHAR(l_scanned_count)
+         );
 
          IF c_source%ISOPEN THEN
             CLOSE c_source;
          END IF;
-
-         l_log.error(
-            p_message_text => 'capture_Pending failed',
-            p_action_code  => 'capture',
-            p_details_text =>
-               TO_CLOB(
-                     l_sqlerrm
-                  || CHR(10)
-                  || DBMS_UTILITY.format_error_backtrace
-                  || CHR(10)
-                  || 'captured_before_failure='
-                  || p_captured_count
-               )
-         );
 
          MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,

@@ -99,6 +99,17 @@ CREATE OR REPLACE TYPE MI_Logger_T FORCE AS OBJECT
    ),
 
 
+   /* Пишет активное исключение одной записью ERROR, включая стек вызовов. */
+   MEMBER PROCEDURE log_Exception (
+      SELF             IN MI_Logger_T,
+      p_function_name  IN VARCHAR2,
+      p_sqlcode        IN INTEGER,
+      p_sqlerrm        IN VARCHAR2,
+      p_action_code    IN VARCHAR2 DEFAULT 'exception',
+      p_details_text   IN CLOB     DEFAULT NULL
+   ),
+
+
    MEMBER PROCEDURE fatal (
       SELF             IN MI_Logger_T,
       p_message_text  IN VARCHAR2,
@@ -353,6 +364,38 @@ IS
          p_details_text => p_details_text
       );
    END error;
+
+
+   /* */
+   MEMBER PROCEDURE log_Exception (
+      SELF             IN MI_Logger_T,
+      p_function_name  IN VARCHAR2,
+      p_sqlcode        IN INTEGER,
+      p_sqlerrm        IN VARCHAR2,
+      p_action_code    IN VARCHAR2 DEFAULT 'exception',
+      p_details_text   IN CLOB     DEFAULT NULL
+   )
+   IS
+      l_details CLOB;
+   BEGIN
+      l_details := p_details_text
+         || CASE WHEN p_details_text IS NOT NULL THEN CHR(10) END
+         || 'SQLCODE=' || NVL(TO_CHAR(p_sqlcode), '<NULL>') || CHR(10)
+         || 'SQLERRM=' || NVL(p_sqlerrm, '<NULL>') || CHR(10)
+         || 'CALL STACK:' || CHR(10) || DBMS_UTILITY.format_call_stack;
+
+      -- MI_Logger дополняет запись стеком ошибок и backtrace.
+      SELF.error(
+         p_message_text => CASE WHEN SELF.package_name IS NOT NULL THEN SELF.package_name || '.' END
+                           || NVL(SUBSTR(p_function_name, 1, 200), '-') || ' failed',
+         p_action_code  => p_action_code,
+         p_details_text => l_details
+      );
+   EXCEPTION
+      WHEN OTHERS THEN
+         -- Сбой диагностики не должен заслонить ошибку вызывающего кода.
+         NULL;
+   END log_Exception;
 
 
    /* */
