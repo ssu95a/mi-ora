@@ -313,7 +313,7 @@ IS
 
    BEGIN
    
-      l_log.context( p_inf_id => p_inf_id, p_correlation_id => p_correlation_id );
+      l_log.context( p_correlation_id => p_correlation_id );
    
       l_log.enter_f (
          'process_Document_Received',
@@ -339,7 +339,7 @@ IS
       p_ret_info     := NULL;
 
       IF p_inf_id IS NULL OR p_inf_id NOT IN ( cInf607, cInf608 ) THEN
-         p_ret_info := 'MI_0607_INVALID_INF_ID: допустимы только 607 or 608 ВС';
+         p_ret_info := 'MI_0607_INVALID_INF_ID: допустимы только 607 или 608 ВС. p_inf_Id = ' || nvl(to_char(p_inf_id), '<NULL>');
 
          RETURN;
 

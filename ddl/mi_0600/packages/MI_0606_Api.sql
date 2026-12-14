@@ -464,7 +464,7 @@ IS
       WHEN VALUE_ERROR THEN
            raise_Technical_Error(
                p_code => 'MI_0606_INVALID_CAPTURE_PROPERTY',
-               p_info => 'Invalid ENABLED=' || NVL(l_value, '<NULL>') || '; expected 0 or 1'
+               p_info => 'Invalid ENABLED_INF value; expected 0 or 1'
            );
 
       RETURN FALSE; -- unreachable
