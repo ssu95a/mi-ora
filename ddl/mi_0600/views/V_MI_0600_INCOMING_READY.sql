@@ -1,8 +1,7 @@
--- $Id: {1.1.0} {14.12.2026} Sulimoff$
--- Oracle 12.1. Metadata for a bounded poll ordered by READY_AT, ITM_ID.
-
-CREATE OR REPLACE VIEW V_MI_0600_INCOMING_READY AS
-SELECT i.ITM_ID,
+CREATE OR REPLACE FORCE VIEW V_MI_0600_INCOMING_READY 
+AS
+SELECT /* $Id: {1.1.0} {14.12.2026} Sulimoff$ */
+       i.ITM_ID,
        i.REQ_ID,
        r.INF_ID,
        i.CZIP_NAME,

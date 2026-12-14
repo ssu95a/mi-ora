@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0607_Api
 IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.1} {14.12.2026} Sulimoff$';
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
    RET_OK                 CONSTANT PLS_INTEGER :=  0;
@@ -608,15 +608,15 @@ IS
 
       -- 6. RD_PKG.Parsing временно отключён. Клиенту возвращается parse_result = 1.
       l_err          := NULL;
-      l_parse_result := 1;
-/*
+      l_parse_result := NULL;
+
       l_parse_result :=
          RD_PKG.Parsing (
             pErr         => l_err,
             ppID         => l_base_id,
             pOutFilename => NULL
          );
-*/
+
       l_log.variable_Value('parse_result', l_parse_result);
 
       -- Разбор завершился с ошибкой
