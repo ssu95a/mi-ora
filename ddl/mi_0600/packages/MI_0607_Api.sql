@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0607_Api
 IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.1} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.2} {14.12.2026} Sulimoff$';
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
    RET_OK                 CONSTANT PLS_INTEGER :=  0;
@@ -39,8 +39,8 @@ IS
       возвращает RET_FAIL и сохраняет уже записанные данные.
 
       p_parse_result возвращает фактический результат RD_PKG.Parsing.
-      p_outfile_id возвращает ID единственного файла допустимого для ВС 606
-      типа (сейчас PB2). При нуле, нескольких кандидатах или ошибке
+      p_outfile_id возвращает ID единственного исходящего файла базы.
+      При нуле, нескольких кандидатах или ошибке
       приёма p_outfile_id равен NULL.
 
       COMMIT процедура не выполняет.
@@ -606,7 +606,7 @@ IS
          
       END IF;
 
-      -- 6. RD_PKG.Parsing временно отключён. Клиенту возвращается parse_result = 1.
+      -- 6. Разбор входящего документа исполнительным модулем.
       l_err          := NULL;
       l_parse_result := NULL;
 
@@ -640,15 +640,14 @@ IS
              MIN(o.ID)
         INTO l_candidate_count, l_outfile_id
         FROM RSD_OUTFILES o
-       WHERE o.PID = l_base_id
-         AND MI_0606_Api.map_Doc_Type(o.FILE_TYPE) IS NOT NULL;
+       WHERE o.PID = l_base_id;
 
       IF l_candidate_count > 1 THEN
          
          l_outfile_id := NULL;
          l_log.warn ( 
-            p_message_text => 'Найдено несколько исходящих PB2 для DOCUMENT_RECEIVED',
-            p_action_code  => 'multiple_pb2_outfiles',
+            p_message_text => 'Найдено несколько исходящих файлов для DOCUMENT_RECEIVED',
+            p_action_code  => 'multiple_outfiles',
             p_details_text => TO_CLOB( 'base_id=' || l_base_id || ', candidate_count=' || l_candidate_count )
          );
          

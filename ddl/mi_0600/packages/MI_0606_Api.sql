@@ -2,14 +2,13 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.1} {14.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
    RET_OK                    CONSTANT PLS_INTEGER :=  0;
    RET_NO_DATA               CONSTANT PLS_INTEGER :=  1;
    RET_BAD_STATE             CONSTANT PLS_INTEGER :=  2;
-   RET_UNSUPPORTED_FILE_TYPE CONSTANT PLS_INTEGER :=  3;
    RET_EXISTS                CONSTANT PLS_INTEGER :=  4;
    RET_ALREADY_APPLIED       CONSTANT PLS_INTEGER :=  5;
    RET_OTHER_APPLIED         CONSTANT PLS_INTEGER :=  6;
@@ -25,14 +24,6 @@ IS
       RETURN VARCHAR2;
 
 
-   /* Соответствие RSD_OUTFILES.FILE_TYPE → SEND_DOCUMENT.docType.
-      NULL означает, что исходящий тип не поддерживается для ВС 606. */
-   FUNCTION map_Doc_Type (
-      p_file_type IN RSD_OUTFILES.FILE_TYPE%TYPE
-   )
-      RETURN VARCHAR2 DETERMINISTIC;
-
-
    /*
       Публикует команду send_document для одной записи RSD_OUTFILES.
 
@@ -41,8 +32,8 @@ IS
          - не выполняет COMMIT / ROLLBACK;
          - не повторяет отправку при неопределённом delivery outcome.
 
-      Проверяет FILE_TYPE перед вызовом Multi-Bus. Создание request и
-      перевод его состояния остаются на стороне Java.
+      Проверяет существование записи RSD_OUTFILES перед вызовом Multi-Bus.
+      Создание request и перевод его состояния остаются на стороне Java.
    */
    PROCEDURE send_Document (
       
@@ -70,7 +61,6 @@ IS
 
       Процедура:
          - блокирует RSD_OUTFILES;
-         - проверяет, что FILE_TYPE поддерживается для ВС 606;
          - создаёт MI_REQ со STATUS_NEW;
          - создаёт MI_0600;
          - сохраняет исходное имя в MI_0600_F;
@@ -238,8 +228,7 @@ IS
 
    cInfId  CONSTANT MI_REQ.INF_ID%TYPE := 606;
 
-   cFileTypePb2 CONSTANT RSD_OUTFILES.FILE_TYPE%TYPE := 'PB2';
-   cDocTypePb2  CONSTANT VARCHAR2(100) := 'IMPOSSIBILITY_RESPONSE';
+   cDocType CONSTANT VARCHAR2(100) := 'IMPOSSIBILITY_RESPONSE';
    cJournalPrefix CONSTANT VARCHAR2(8) := 'MI_0606_';
 
    /* Глобальный logger для простых операций без локального context. */
@@ -276,7 +265,7 @@ IS
       p_ret_info    OUT VARCHAR2
    )
    IS
-      l_file_type        RSD_OUTFILES.FILE_TYPE%TYPE;
+      l_outfile_id       RSD_OUTFILES.ID%TYPE;
       l_result           MI_ResultCtx.exec_Result_t;
       l_result_req_id    NUMBER;
       l_parameters       CLOB;
@@ -297,8 +286,8 @@ IS
       END IF;
 
       BEGIN
-         SELECT FILE_TYPE
-           INTO l_file_type
+         SELECT ID
+           INTO l_outfile_id
            FROM RSD_OUTFILES
           WHERE ID = p_outfile_id;
       EXCEPTION
@@ -307,14 +296,7 @@ IS
             RETURN;
       END;
 
-      IF map_Doc_Type(l_file_type) IS NULL THEN
-         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
-         p_ret_info := 'Unsupported RSD_OUTFILES.FILE_TYPE='
-                       || NVL(TRIM(l_file_type), '<NULL>') || '; id=' || p_outfile_id;
-         RETURN;
-      END IF;
-
-      l_parameters := '{"outfile_id":' || TO_CHAR( p_outfile_id, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''' )  || '}';
+      l_parameters := '{"outfile_id":' || TO_CHAR( l_outfile_id, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''' )  || '}';
 
       MI_mbus.send_Command(
          p_result     => l_result,
@@ -508,29 +490,6 @@ IS
       RETURN cJournalPrefix || TO_CHAR(p_outfile_id);
       
    END journal_Name;
-
-
-   /* */
-   FUNCTION map_Doc_Type (
-      p_file_type IN RSD_OUTFILES.FILE_TYPE%TYPE
-   )
-      RETURN VARCHAR2 DETERMINISTIC
-   IS
-   BEGIN
-      /*
-         Подтверждённый business mapping.
-
-         Остальные mappings должны быть добавлены после согласования
-         с разработчиком RD и после добавления в MI journal поля
-         для snapshot разрешённого protocol mapping.
-      */
-      RETURN
-         CASE UPPER(TRIM(p_file_type))
-            WHEN cFileTypePb2 THEN cDocTypePb2
-            ELSE NULL
-         END;
-         
-   END map_Doc_Type;
 
 
    /* Освобождает временный BLOB и сбрасывает локатор. */
@@ -728,11 +687,8 @@ IS
          );
       END IF;
 
-      /*
-         Регистрация допускает только PB2. Для повторной отправки
-         используются данные журнала.
-      */
-      p_doc_type   := cDocTypePb2;
+      -- FILE_TYPE источника используется только в диагностике.
+      p_doc_type   := cDocType;
       p_error_code := NULL;
 
       p_ret_code   := RET_OK;
@@ -1560,13 +1516,6 @@ IS
          );
       END IF;
 
-      IF map_Doc_Type(p_source.file_type) IS NULL THEN
-         p_ret_code := RET_UNSUPPORTED_FILE_TYPE;
-         p_ret_info := 'Unsupported RSD_OUTFILES.FILE_TYPE='
-                       || NVL(TRIM(p_source.file_type), '<NULL>') || '; id=' || p_source.id;
-         RETURN;
-      END IF;
-
       IF p_source.rec_state IS NULL OR TRIM(p_source.rec_state) <> '0'
       THEN
 
@@ -2039,8 +1988,7 @@ IS
 
             EXIT WHEN p_captured_count >= l_max_count;
 
-            ELSIF l_row_ret_code IN ( RET_FAIL, RET_UNSUPPORTED_FILE_TYPE )
-            THEN
+         ELSIF l_row_ret_code = RET_FAIL THEN
             /*
                Ошибка конкретной business source row.
 

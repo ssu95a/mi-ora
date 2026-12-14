@@ -1,13 +1,13 @@
 -- Oracle 12.1 / SQL*Plus smoke for the current stand mode.
--- RD_PKG.CreateBase runs. RD_PKG.Parsing and the docType comparison are disabled.
--- parse_result=1 is a fixed value in this mode.
+-- RD_PKG.CreateBase and RD_PKG.Parsing run. The docType comparison is disabled.
 --
 -- Optional 607 fixture: a valid UNO/UPO DOCUMENT_RECEIVED file in a readable
--- Oracle DIRECTORY. Check the journal, CreateBase and the PB2 lookup. Exercise
--- 607 -> 606 only if its new RSD_BASES.ID has a single capture-ready PB2.
--- To check exact fixture counts (1,0), (1,1), (0,1), (2,0), supply both counts.
--- Optional standalone 606 -> 608 fixture: a prepared RSD_OUTFILES.ID, FILE_TYPE
--- PB2, REC_STATE='0', UUID TASKID/DOCKEY, filename and nonempty FILEBODY.
+-- Oracle DIRECTORY. Check the journal, parsing result and outgoing file lookup.
+-- Exercise 607 -> 606 if the new base has a single capture-ready outgoing file.
+-- Specify the expected total count to check fixtures with 0, 1 or several files.
+-- Optional standalone 606 -> 608 fixture: a prepared RSD_OUTFILES.ID,
+-- REC_STATE='0', UUID TASKID/DOCKEY, filename and nonempty FILEBODY.
+-- Use a BNP row to check registration of that FILE_TYPE.
 -- This path can run with no incoming file or Oracle DIRECTORY.
 --
 -- Use an isolated test session with no pending DML and test data only.
@@ -22,9 +22,8 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
 ACCEPT MI607_FILE CHAR DEFAULT '-' PROMPT '607 JSON filename on DB server, or - to skip [-]: '
 ACCEPT MI607_DIRECTORY CHAR DEFAULT '-' PROMPT 'Oracle DIRECTORY for 607 JSON, or - [-]: '
 ACCEPT MI607_DOCTYPE CHAR DEFAULT 'UNO' PROMPT '607 request docType (UNO or UPO) [UNO]: '
-ACCEPT MI607_PB2_COUNT NUMBER DEFAULT -1 PROMPT 'Expected PB2 count (-1 to inspect actual rows) [-1]: '
-ACCEPT MI607_UNSUPPORTED_COUNT NUMBER DEFAULT -1 PROMPT 'Expected unsupported count (-1 to inspect actual rows) [-1]: '
-ACCEPT MI606_PB2_OUTFILE_ID NUMBER DEFAULT 0 PROMPT 'Prepared PB2 OUTFILE_ID for standalone 606 -> 608, or 0 [0]: '
+ACCEPT MI607_OUTFILE_COUNT NUMBER DEFAULT -1 PROMPT 'Expected outgoing file count (-1 to inspect actual rows) [-1]: '
+ACCEPT MI606_OUTFILE_ID NUMBER DEFAULT 0 PROMPT 'Prepared OUTFILE_ID for standalone 606 -> 608, or 0 [0]: '
 
 DECLARE
    l_bfile         BFILE;
@@ -44,11 +43,9 @@ DECLARE
    l_file_type     RSD_BASES.FILE_TYPE%TYPE;
    l_parse_result  NUMBER;
    l_outfile_id    RSD_OUTFILES.ID%TYPE;
-   l_expected_pb2  NUMBER := &&MI607_PB2_COUNT;
-   l_expected_unsupported NUMBER := &&MI607_UNSUPPORTED_COUNT;
-   l_prepared_pb2_id NUMBER := &&MI606_PB2_OUTFILE_ID;
+   l_expected_outfile_count NUMBER := &&MI607_OUTFILE_COUNT;
+   l_prepared_outfile_id NUMBER := &&MI606_OUTFILE_ID;
    l_expected_id   RSD_OUTFILES.ID%TYPE;
-   l_unsupported_count PLS_INTEGER;
    l_ret_code      NUMBER;
    l_ret_info      VARCHAR2(4000);
 
@@ -67,7 +64,7 @@ DECLARE
       END IF;
    END;
 
-   FUNCTION is_Pb2_Ready(p_outfile_id IN RSD_OUTFILES.ID%TYPE)
+   FUNCTION is_Outfile_Ready(p_outfile_id IN RSD_OUTFILES.ID%TYPE)
       RETURN BOOLEAN
    IS
       l_task_id RSD_OUTFILES.TASKID%TYPE;
@@ -77,7 +74,6 @@ DECLARE
         INTO l_task_id, l_doc_key
         FROM RSD_OUTFILES
        WHERE ID = p_outfile_id
-         AND UPPER(TRIM(FILE_TYPE)) = 'PB2'
          AND REC_STATE = '0'
          AND TRIM(FILENAME) IS NOT NULL
          AND DBMS_LOB.getlength(FILEBODY) > 0;
@@ -86,7 +82,7 @@ DECLARE
    EXCEPTION
       WHEN NO_DATA_FOUND THEN
          RETURN FALSE;
-   END is_Pb2_Ready;
+   END is_Outfile_Ready;
 
    PROCEDURE check_606_Document_Status(p_outfile_id IN RSD_OUTFILES.ID%TYPE)
    IS
@@ -96,6 +92,7 @@ DECLARE
       l_applied_req_id  MI_REQ.REQ_ID%TYPE;
       l_applied_itm_id  MI_0600.ITM_ID%TYPE;
       l_606_doc_key     RSD_OUTFILES.DOCKEY%TYPE;
+      l_source_file_type RSD_OUTFILES.FILE_TYPE%TYPE;
       l_prepared_task   VARCHAR2(4000);
       l_prepared_key    VARCHAR2(4000);
       l_prepared_type   VARCHAR2(4000);
@@ -143,8 +140,8 @@ DECLARE
          p_ret_info   => l_ret_info
       );
       assert_true(l_ret_code = MI_0606_Api.RET_OK, '606 capture failed: ' || l_ret_info);
-      SELECT DOCKEY, REC_STATE
-        INTO l_606_doc_key, l_source_state
+      SELECT DOCKEY, REC_STATE, FILE_TYPE
+        INTO l_606_doc_key, l_source_state, l_source_file_type
         FROM RSD_OUTFILES
        WHERE ID = p_outfile_id;
       assert_true(l_source_state = '2', '606 capture did not set REC_STATE=2');
@@ -239,9 +236,10 @@ DECLARE
       SELECT COUNT(*) INTO l_count FROM MI_0600_F WHERE ITM_ID = l_606_itm_id;
       assert_true(l_count = 0, '606 MI_0600_F survived test rollback');
       SELECT REC_STATE INTO l_source_state FROM RSD_OUTFILES WHERE ID = p_outfile_id;
-      assert_true(l_source_state = '0', 'PB2 REC_STATE was not restored after rollback');
+      assert_true(l_source_state = '0', 'REC_STATE was not restored after rollback');
 
-      DBMS_OUTPUT.put_line('606 -> 608: PASS, states, replay and rollback; outfile_id=' || p_outfile_id);
+      DBMS_OUTPUT.put_line('606 -> 608: PASS, states, replay and rollback; outfile_id='
+                           || p_outfile_id || '; file_type=' || NVL(TRIM(l_source_file_type), '<NULL>'));
    END check_606_Document_Status;
 
    PROCEDURE check_607_Document_Received
@@ -252,9 +250,8 @@ DECLARE
 
       l_doc_type := UPPER(TRIM('&&MI607_DOCTYPE'));
       assert_true(l_doc_type IN ('UNO', 'UPO'), 'docType must be UNO or UPO');
-      assert_true(l_expected_pb2 >= -1 AND l_expected_pb2 = TRUNC(l_expected_pb2)
-                  AND l_expected_unsupported >= -1 AND l_expected_unsupported = TRUNC(l_expected_unsupported),
-                  'expected counts must be -1 or nonnegative integers');
+      assert_true(l_expected_outfile_count >= -1 AND l_expected_outfile_count = TRUNC(l_expected_outfile_count),
+                  'expected outgoing file count must be -1 or a nonnegative integer');
 
       l_bfile := BFILENAME('&&MI607_DIRECTORY', l_file_name);
       assert_true(DBMS_LOB.fileexists(l_bfile) = 1,
@@ -298,6 +295,7 @@ DECLARE
       assert_true(l_req_id IS NOT NULL AND l_itm_id IS NOT NULL,
                   'MI journal IDs are missing');
       assert_true(l_base_id IS NOT NULL, 'CreateBase ID is missing');
+      assert_true(l_parse_result IS NOT NULL, 'RD_PKG.Parsing result is missing');
 
       l_journal_name := 'MI_0607_' || LOWER(TRIM(l_original_req_uuid));
 
@@ -351,67 +349,24 @@ DECLARE
          AND DOCDATE = l_doc_date;
       assert_true(l_count = 1, 'RSD_BASES metadata missing');
 
-      SELECT COUNT(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN 1 END),
-             MIN(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN ID END),
-             COUNT(*) - COUNT(CASE WHEN UPPER(TRIM(FILE_TYPE)) = 'PB2' THEN 1 END)
-        INTO l_count, l_expected_id, l_unsupported_count
+      SELECT COUNT(*), MIN(ID)
+        INTO l_count, l_expected_id
         FROM RSD_OUTFILES
        WHERE PID = l_base_id;
-      assert_true(l_expected_pb2 = -1 OR l_count = l_expected_pb2,
-                  'fixture PB2 row count=' || l_count || ', expected=' || l_expected_pb2);
-      assert_true(l_expected_unsupported = -1 OR l_unsupported_count = l_expected_unsupported,
-                  'fixture unsupported row count=' || l_unsupported_count || ', expected=' || l_expected_unsupported);
+      assert_true(l_expected_outfile_count = -1 OR l_count = l_expected_outfile_count,
+                  'fixture outgoing file count=' || l_count || ', expected=' || l_expected_outfile_count);
       IF l_count = 1 THEN
-         assert_true(l_outfile_id = l_expected_id, 'expected actual PB2 row ID in p_outfile_id');
-         IF is_Pb2_Ready(l_outfile_id) THEN
+         assert_true(l_outfile_id = l_expected_id, 'expected actual row ID in p_outfile_id');
+         IF is_Outfile_Ready(l_outfile_id) THEN
             check_606_Document_Status(l_outfile_id);
             l_linked_checked := TRUE;
          ELSE
-            DBMS_OUTPUT.put_line('607 -> 606: NOT_RUN, PB2 is not capture-ready; outfile_id=' || l_outfile_id);
+            DBMS_OUTPUT.put_line('607 -> 606: NOT_RUN, outgoing file is not capture-ready; outfile_id=' || l_outfile_id);
          END IF;
       ELSE
-         assert_true(l_outfile_id IS NULL, 'expected NULL p_outfile_id without a unique PB2');
-         DBMS_OUTPUT.put_line('607 -> 606: NOT_RUN, PB2 candidates=' || l_count);
+         assert_true(l_outfile_id IS NULL, 'expected NULL p_outfile_id without a unique outgoing file');
+         DBMS_OUTPUT.put_line('607 -> 606: NOT_RUN, outgoing files=' || l_count);
       END IF;
-
-      FOR f IN (
-         SELECT ID, REC_STATE, TASKID
-           FROM RSD_OUTFILES
-          WHERE PID = l_base_id
-            AND (TRIM(FILE_TYPE) IS NULL OR UPPER(TRIM(FILE_TYPE)) <> 'PB2')
-      )
-      LOOP
-         DECLARE
-            l_606_req_id     MI_REQ.REQ_ID%TYPE;
-            l_606_itm_id     MI_0600.ITM_ID%TYPE;
-            l_request_count  PLS_INTEGER;
-         BEGIN
-            assert_true(f.REC_STATE = '0', 'unsupported fixture must have REC_STATE=0: ' || f.ID);
-
-            SELECT COUNT(*) INTO l_request_count
-              FROM MI_REQ
-             WHERE INF_ID = 606 AND DECODE(CTAXREQ_ID, TRIM(f.TASKID), 1, 0) = 1;
-
-            MI_0606_Api.create_Request(f.ID, l_606_req_id, l_606_itm_id, l_ret_code, l_ret_info);
-            assert_true(l_ret_code = MI_0606_Api.RET_UNSUPPORTED_FILE_TYPE
-                        AND l_606_req_id IS NULL AND l_606_itm_id IS NULL,
-                        '606 capture accepted unsupported file: ' || f.ID || '; ' || l_ret_info);
-
-            MI_0606_Api.send_Document(f.ID, l_606_req_id, l_ret_code, l_ret_info);
-            assert_true(l_ret_code = MI_0606_Api.RET_UNSUPPORTED_FILE_TYPE AND l_606_req_id IS NULL,
-                        '606 manual send accepted unsupported file: ' || f.ID || '; ' || l_ret_info);
-
-            SELECT COUNT(*) INTO l_count
-              FROM MI_REQ
-             WHERE INF_ID = 606 AND DECODE(CTAXREQ_ID, TRIM(f.TASKID), 1, 0) = 1;
-            assert_true(l_count = l_request_count, '606 created an unexpected MI_REQ: ' || f.ID);
-
-            SELECT COUNT(*) INTO l_count
-              FROM RSD_OUTFILES
-             WHERE ID = f.ID AND REC_STATE = '0';
-            assert_true(l_count = 1, '606 changed unsupported source REC_STATE: ' || f.ID);
-         END;
-      END LOOP;
 
       ROLLBACK TO mi_0607_before_receive;
 
@@ -431,16 +386,16 @@ DECLARE
       SELECT COUNT(*) INTO l_count FROM RSD_OUTFILES WHERE PID = l_base_id;
       assert_true(l_count = 0, 'RSD_OUTFILES survived test rollback');
 
-      DBMS_OUTPUT.put_line('607 CreateBase, journal, PB2 lookup and rollback: PASS');
+      DBMS_OUTPUT.put_line('607 CreateBase, Parsing, journal, outgoing file lookup and rollback: PASS');
       IF l_linked_checked THEN
-         DBMS_OUTPUT.put_line('607 -> 606: PASS, selected PB2 was captured and rolled back');
+         DBMS_OUTPUT.put_line('607 -> 606: PASS, selected file was captured and rolled back');
       END IF;
    END check_607_Document_Received;
 
 BEGIN
    SAVEPOINT mi_0607_real_smoke;
 
-   DBMS_OUTPUT.put_line('RD_PKG.Parsing and docType comparison: NOT_RUN (disabled on this stand)');
+   DBMS_OUTPUT.put_line('docType comparison: NOT_RUN (disabled on this stand)');
    l_file_name := TRIM('&&MI607_FILE');
    IF l_file_name IS NULL OR l_file_name = '-' THEN
       DBMS_OUTPUT.put_line('607 CreateBase and 607 -> 606: NOT_RUN, no incoming fixture');
@@ -448,13 +403,13 @@ BEGIN
       check_607_Document_Received;
    END IF;
 
-   assert_true(l_prepared_pb2_id >= 0 AND l_prepared_pb2_id = TRUNC(l_prepared_pb2_id),
-               'prepared PB2 OUTFILE_ID must be 0 or a positive integer');
-   IF l_prepared_pb2_id = 0 THEN
-      DBMS_OUTPUT.put_line('Standalone 606 -> 608: NOT_RUN, no prepared PB2 OUTFILE_ID');
+   assert_true(l_prepared_outfile_id >= 0 AND l_prepared_outfile_id = TRUNC(l_prepared_outfile_id),
+               'prepared OUTFILE_ID must be 0 or a positive integer');
+   IF l_prepared_outfile_id = 0 THEN
+      DBMS_OUTPUT.put_line('Standalone 606 -> 608: NOT_RUN, no prepared OUTFILE_ID');
    ELSE
-      assert_true(is_Pb2_Ready(l_prepared_pb2_id), 'invalid prepared PB2 fixture: ' || l_prepared_pb2_id);
-      check_606_Document_Status(l_prepared_pb2_id);
+      assert_true(is_Outfile_Ready(l_prepared_outfile_id), 'invalid prepared fixture: ' || l_prepared_outfile_id);
+      check_606_Document_Status(l_prepared_outfile_id);
    END IF;
 
    IF l_body IS NOT NULL AND DBMS_LOB.istemporary(l_body) = 1 THEN
@@ -496,6 +451,5 @@ END;
 UNDEFINE MI607_FILE
 UNDEFINE MI607_DIRECTORY
 UNDEFINE MI607_DOCTYPE
-UNDEFINE MI607_PB2_COUNT
-UNDEFINE MI607_UNSUPPORTED_COUNT
-UNDEFINE MI606_PB2_OUTFILE_ID
+UNDEFINE MI607_OUTFILE_COUNT
+UNDEFINE MI606_OUTFILE_ID
