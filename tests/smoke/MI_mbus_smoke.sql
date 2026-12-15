@@ -716,6 +716,32 @@ BEGIN
    DBMS_OUTPUT.put_line('   OK');
 
 
+   ---------------------------------------------------------------------------
+   DBMS_OUTPUT.put_line('11. Route check requires an information type');
+
+   MI_mbus.check_Route(p_inf_id => NULL, p_result => l_result);
+   assert_Code(
+      l_result,
+      'MI_MBUS.CHECK_ROUTE#INF_ID_REQUIRED',
+      FALSE,
+      'route check without inf_id'
+   );
+
+   MI_mbus.check_Route(p_inf_id => -1, p_result => l_result);
+   assert_Code(
+      l_result,
+      'MI_MBUS.SEND_COMMAND#INVALID_INF_ID',
+      FALSE,
+      'route check with negative inf_id'
+   );
+   assert_True(
+      MI_ResultCtx.result_Value(l_result, 'action') = 'check_route',
+      'route check must use the dedicated command'
+   );
+
+   DBMS_OUTPUT.put_line('   OK');
+
+
    ROLLBACK TO before_mi_mbus_smoke;
 
    DBMS_OUTPUT.put_line('MI_mbus smoke test passed');

@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_mbus
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {15.12.2026} Sulimoff$';
 
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
    RESULT_ALREADY_SENT        CONSTANT VARCHAR2(100) := 'ALREADY_SENT';
@@ -64,6 +64,17 @@ IS
       p_parameters  IN  CLOB DEFAULT '{}'
    );
 
+
+   /*
+      Проверяет сквозной маршрут XXI -> Multi-Bus -> XXL -> XXI для ВС.
+      Использует настройки обычной команды для p_inf_id.
+      XXL возвращает ROUTE_OK и echo_call_uuid исходного вызова.
+   */
+   PROCEDURE check_Route (
+      p_inf_id IN  MI_INF.INF_ID%TYPE,
+      p_result OUT MI_ResultCtx.exec_Result_t
+   );
+
 END MI_mbus;
 /
 CREATE OR REPLACE PACKAGE BODY MI_mbus
@@ -71,6 +82,8 @@ IS
 
    cLogger         CONSTANT VARCHAR2(64)  := 'mi.mbus';
    cMultiBus_Gate  CONSTANT VARCHAR2(100) := 'r-xxl-gate';
+   cRoute_Action   CONSTANT VARCHAR2(100) := 'check_route';
+   cRoute_Ok       CONSTANT VARCHAR2(100) := 'ROUTE_OK';
 
    cErr_Request_Not_Found CONSTANT VARCHAR2(100)  := 'MI_MBUS.SEND_REQUEST#REQUEST_NOT_FOUND_IN_X';
    cErr_Request_Bad_Status CONSTANT VARCHAR2(100) := 'MI_MBUS.SEND_REQUEST#BAD_STATUS';
@@ -408,6 +421,7 @@ IS
             
             MI_ResultCtx.put_Parameter(p_result, 'delivery_outcome', 'UNKNOWN');
             MI_ResultCtx.put_Parameter(p_result, 'retry_safe', '0');
+            MI_ResultCtx.put_Parameter(p_result, 'bus_correlation_id', l_correlation);
             MI_ResultCtx.put_Parameter(p_result, 'request_queue',  p_request_queue );
             MI_ResultCtx.put_Parameter(p_result, 'response_queue', p_response_queue);
             MI_ResultCtx.put_Parameter(p_result, 'gate_alias',     p_gate_alias    );
@@ -1279,6 +1293,51 @@ IS
             p_req_id => p_req_id
          );
    END send_Command;
+
+
+   /* */
+   PROCEDURE check_Route (
+      p_inf_id IN  MI_INF.INF_ID%TYPE,
+      p_result OUT MI_ResultCtx.exec_Result_t
+   )
+   IS
+   BEGIN
+      g_log.enter_f('check_Route', 'p_inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>'));
+
+      IF p_inf_id IS NULL THEN
+         p_result := MI_ResultCtx.failure(
+            p_code => 'MI_MBUS.CHECK_ROUTE#INF_ID_REQUIRED',
+            p_info => 'p_inf_id is required to select the Multi-Bus route'
+         );
+      ELSE
+         send_Command(
+            p_result => p_result,
+            p_action => cRoute_Action,
+            p_inf_id => p_inf_id
+         );
+
+         IF MI_ResultCtx.is_Success(p_result)
+            AND (p_result.result_code <> cRoute_Ok
+                 OR NVL(MI_Utils.compare_Uuid(
+                            MI_ResultCtx.result_Value(p_result, 'echo_call_uuid'),
+                            MI_ResultCtx.result_Value(p_result, 'call_uuid')
+                         ), 1) <> 0)
+         THEN
+            p_result := MI_ResultCtx.wrap_Exception(
+               p_cause => p_result,
+               p_code  => 'MI_MBUS.CHECK_ROUTE#INVALID_REPLY',
+               p_info  => 'Expected ROUTE_OK and echo_call_uuid matching the request call_uuid'
+            );
+         END IF;
+      END IF;
+
+      g_log.exit_f(
+         'check_Route',
+         'p_inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
+         || ', result_code=' || p_result.result_code
+         || ', bus_correlation_id=' || NVL(MI_ResultCtx.result_Value(p_result, 'bus_correlation_id'), '<NULL>')
+      );
+   END check_Route;
 
 END MI_mbus;
 /
