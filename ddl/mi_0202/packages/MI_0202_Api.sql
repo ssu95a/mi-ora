@@ -97,12 +97,11 @@ END MI_0202_Api;
 /
 CREATE OR REPLACE PACKAGE BODY MI_0202_Api
 IS
-   --
+
+   /* */
    cInf_Id    CONSTANT MI_INF.INF_ID%TYPE := 202;
    cFps_Check CONSTANT VARCHAR2(100)       := 'SMEV.202.CHECK';
    cLogger    CONSTANT VARCHAR2(64)        := 'mi.0202';
-   
-
 
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
@@ -126,7 +125,6 @@ IS
    );
 
 
-
    /* */
    FUNCTION get_Version
       RETURN VARCHAR2
@@ -147,6 +145,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
+   
       l_result :=
          MI_ResultCtx.success(
             p_code => p_code,
@@ -158,6 +157,7 @@ IS
       MI_ResultCtx.put_Number(l_result, 'itm_id', p_itm_id);
 
       RETURN l_result;
+      
    END success_Result;
 
 
@@ -171,6 +171,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
+   
       l_result :=
          MI_ResultCtx.failure(
             p_code    => p_code,
@@ -178,9 +179,10 @@ IS
             p_details => p_details
          );
 
-      MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
+      MI_ResultCtx.put_Number( l_result, 'ret_code', RET_FAIL);
 
       RETURN l_result;
+      
    END failure_Result;
 
 
@@ -195,6 +197,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
+   
       l_result :=
          MI_ResultCtx.wrap_Exception(
             p_cause   => p_cause,
@@ -206,6 +209,7 @@ IS
       MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
 
       RETURN l_result;
+      
    END failure_From_Cause;
 
 
@@ -216,7 +220,7 @@ IS
       RETURN VARCHAR2
    IS
    BEGIN
-      RETURN NULLIF(TRIM(p_value), '');
+      RETURN NULLIF( TRIM(p_value), '' );
    END null_If_Empty;
 
 
@@ -247,6 +251,7 @@ IS
       l_prefix := LTRIM(DBMS_LOB.SUBSTR(p_json, 4000, 1));
 
       RETURN SUBSTR(l_prefix, 1, 1) = '{';
+      
    END is_Json_Object;
 
 
@@ -284,47 +289,33 @@ IS
       END IF;
 
       BEGIN
-         RETURN TO_TIMESTAMP_TZ(
-                   l_value,
-                   'YYYY-MM-DD"T"HH24:MI:SS.FFTZH:TZM'
-                );
+         RETURN TO_TIMESTAMP_TZ( l_value, 'YYYY-MM-DD"T"HH24:MI:SS.FFTZH:TZM'  );
       EXCEPTION
          WHEN OTHERS THEN
             NULL;
       END;
 
       BEGIN
-         RETURN TO_TIMESTAMP_TZ(
-                   l_value,
-                   'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM'
-                );
+         RETURN TO_TIMESTAMP_TZ( l_value, 'YYYY-MM-DD"T"HH24:MI:SSTZH:TZM' );
       EXCEPTION
          WHEN OTHERS THEN
             NULL;
       END;
 
       BEGIN
-         RETURN TO_TIMESTAMP_TZ(
-                   l_value,
-                   'YYYY-MM-DD HH24:MI:SS.FFTZH:TZM'
-                );
+         RETURN TO_TIMESTAMP_TZ( l_value, 'YYYY-MM-DD HH24:MI:SS.FFTZH:TZM' );
       EXCEPTION
          WHEN OTHERS THEN
             NULL;
       END;
 
       BEGIN
-         RETURN FROM_TZ(
-                   TO_TIMESTAMP(l_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF'),
-                   SESSIONTIMEZONE
-                );
+         RETURN FROM_TZ( TO_TIMESTAMP(l_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF'), SESSIONTIMEZONE );
       EXCEPTION
          WHEN OTHERS THEN
-            RETURN FROM_TZ(
-                      TO_TIMESTAMP(l_value, 'YYYY-MM-DD"T"HH24:MI:SS'),
-                      SESSIONTIMEZONE
-                   );
+            RETURN FROM_TZ( TO_TIMESTAMP(l_value, 'YYYY-MM-DD"T"HH24:MI:SS'), SESSIONTIMEZONE );
       END;
+      
    END parse_Timestamp_Tz;
 
 
@@ -437,54 +428,18 @@ IS
    )
    IS
    BEGIN
-      SELECT JSON_VALUE( p_person_json, '$.lastName' RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.firstName' RETURNING VARCHAR2(50) ERROR ON ERROR),
-             JSON_VALUE(
-                p_person_json,
-                '$.middleName' RETURNING VARCHAR2(50) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.inn' RETURNING VARCHAR2(13) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.snils' RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.birthday' RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentType.code'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentSeries'
-                RETURNING VARCHAR2(10) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentNumber'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentIssueDate'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentIssuer.code'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_person_json,
-                '$.personalDoc.documentIssuer.name'
-                RETURNING VARCHAR2(500) ERROR ON ERROR
-             )
+      SELECT JSON_VALUE( p_person_json, '$.lastName'   RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.firstName'  RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.middleName' RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.inn'        RETURNING VARCHAR2(13) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.snils'      RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.birthday'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentType.code'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentSeries'      RETURNING VARCHAR2(10) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentNumber'      RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentIssueDate'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentIssuer.code' RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE( p_person_json, '$.personalDoc.documentIssuer.name' RETURNING VARCHAR2(500) ERROR ON ERROR )
         INTO p_person.last_name,
              p_person.first_name,
              p_person.middle_name,
@@ -514,16 +469,18 @@ IS
       p_person.doc_issuer_name := null_If_Empty(p_person.doc_issuer_name);
 
       IF p_person.doc_type_code IS NOT NULL THEN
+      
          SELECT MIN(PUD.IPUDID)
            INTO p_person.doc_type_id
            FROM PUD
-          WHERE PUD.CPUDCODE9 = p_person.doc_type_code
-            AND PUD.IPUDUSE = 0;
+          WHERE PUD.CPUDCODE9 = p_person.doc_type_code AND PUD.IPUDUSE = 1;
+            
       END IF;
+      
    END read_Person;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE save_Address (
       p_req_id      IN MI_REQ.REQ_ID%TYPE,
       p_itm_id      IN MI_0202.ITM_ID%TYPE,
@@ -558,38 +515,31 @@ IS
       l_dbeg_reg_text VARCHAR2(20);
       l_dend_reg_text VARCHAR2(20);
    BEGIN
+   
       IF p_addr_json IS NULL THEN
          RETURN;
       END IF;
 
-      SELECT JSON_VALUE(p_addr_json, '$.postalCode' RETURNING VARCHAR2(6) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.code' RETURNING VARCHAR2(2) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.type' RETURNING VARCHAR2(30) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.value' RETURNING VARCHAR2(50) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.area.type' RETURNING VARCHAR2(30) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.area.value' RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.city.type' RETURNING VARCHAR2(30) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.city.value' RETURNING VARCHAR2(50) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.place.type' RETURNING VARCHAR2(30) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.place.value' RETURNING VARCHAR2(250) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.street.type' RETURNING VARCHAR2(30) ERROR ON ERROR),
+      SELECT JSON_VALUE(p_addr_json, '$.postalCode'   RETURNING VARCHAR2(6)   ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.region.code'  RETURNING VARCHAR2(2)   ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.region.type'  RETURNING VARCHAR2(30)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.region.value' RETURNING VARCHAR2(50)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.area.type'    RETURNING VARCHAR2(30)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.area.value'   RETURNING VARCHAR2(100) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.city.type'    RETURNING VARCHAR2(30)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.city.value'   RETURNING VARCHAR2(50)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.place.type'   RETURNING VARCHAR2(30)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.place.value'  RETURNING VARCHAR2(250) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.street.type'  RETURNING VARCHAR2(30)  ERROR ON ERROR),
              JSON_VALUE(p_addr_json, '$.street.value' RETURNING VARCHAR2(200) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.house' RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.building1' RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.apartment' RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.fiasCode' RETURNING VARCHAR2(36) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.building2' RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.fullAddress' RETURNING VARCHAR2(250) ERROR ON ERROR),
-             JSON_VALUE(
-                p_addr_json,
-                '$.startDateRegistration'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_addr_json,
-                '$.endDateRegistration'
-                RETURNING VARCHAR2(20) ERROR ON ERROR
-             )
+             JSON_VALUE(p_addr_json, '$.house'        RETURNING VARCHAR2(100) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.building1'    RETURNING VARCHAR2(100) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.apartment'    RETURNING VARCHAR2(100) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.fiasCode'     RETURNING VARCHAR2(36)  ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.building2'    RETURNING VARCHAR2(100) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json, '$.fullAddress'  RETURNING VARCHAR2(250) ERROR ON ERROR),
+             JSON_VALUE(p_addr_json,'$.startDateRegistration' RETURNING VARCHAR2(20) ERROR ON ERROR ),
+             JSON_VALUE(p_addr_json,'$.endDateRegistration'   RETURNING VARCHAR2(20) ERROR ON ERROR )
         INTO l_postcode,
              l_region_code,
              l_region_type,
@@ -706,12 +656,13 @@ IS
 
       g_log.variable_Value(
          p_variable_name => 'addr_id',
-         p_value_text     => TO_CHAR(l_addr_id) || ' (itype=' || TO_CHAR(p_itype) || ')'
+         p_value_text    => TO_CHAR(l_addr_id) || ' (itype=' || TO_CHAR(p_itype) || ')'
       );
+      
    END save_Address;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION create_Item_Impl (
       p_req_id        IN MI_REQ.REQ_ID%TYPE,
       p_payload_text  IN CLOB
@@ -750,31 +701,31 @@ IS
 
       l_log               MI_Logger_T := g_log;
    BEGIN
-      l_log.context(
+   
+      l_log.context (
          p_inf_id => cInf_Id,
          p_req_id => p_req_id
       );
 
       IF p_req_id IS NULL THEN
-         RETURN
-            failure_Result(
-               p_code => 'MI_0202_INVALID_REQ_ID',
-               p_info => 'p_req_id must not be NULL'
-            );
+
+         RETURN failure_Result (
+            p_code => 'MI_0202_INVALID_REQ_ID',
+            p_info => 'p_req_id must not be NULL'
+         );
+            
       END IF;
 
       IF NOT is_Json_Object(p_payload_text) THEN
          RETURN
-            failure_Result(
+            failure_Result (
                p_code => 'MI_0202_INVALID_PAYLOAD',
                p_info => 'p_payload_text must be a strict JSON object'
             );
+            
       END IF;
 
-      SELECT JSON_VALUE(
-                p_payload_text,
-                '$.kind' RETURNING VARCHAR2(50) ERROR ON ERROR
-             ),
+      SELECT JSON_VALUE( p_payload_text, '$.kind' RETURNING VARCHAR2(50) ERROR ON ERROR ),
              JSON_VALUE(
                 p_payload_text,
                 '$.orderId' RETURNING NUMBER ERROR ON ERROR
@@ -860,10 +811,9 @@ IS
             );
       END IF;
 
-      l_order_timestamp :=
-         parse_Timestamp_Tz(l_order_time_text);
+      l_order_timestamp := parse_Timestamp_Tz(l_order_time_text);
 
-      read_Person(
+      read_Person (
          p_person_json => l_person_json,
          p_person      => l_person
       );
@@ -871,27 +821,25 @@ IS
       l_person_api_json := json_Person(l_person);
 
       IF l_any_data IS NOT NULL OR l_variant_data IS NOT NULL THEN
+      
          l_subservice_data := TO_CLOB('{');
 
          IF l_any_data IS NOT NULL THEN
-            l_subservice_data :=
-                 l_subservice_data
-              || '"anyData":'
-              || l_any_data;
+            l_subservice_data := l_subservice_data || '"anyData":' || l_any_data;
          END IF;
 
-         IF l_variant_data IS NOT NULL THEN
+         IF l_variant_data IS NOT NULL THEN 
+            
             IF l_any_data IS NOT NULL THEN
                l_subservice_data := l_subservice_data || ',';
             END IF;
 
-            l_subservice_data :=
-                 l_subservice_data
-              || '"variantData":'
-              || l_variant_data;
+            l_subservice_data := l_subservice_data || '"variantData":' || l_variant_data;
+            
          END IF;
 
          l_subservice_data := l_subservice_data || '}';
+         
       END IF;
 
       SELECT JSON_QUERY(l_person_json, '$.address' RETURNING VARCHAR2(4000) ERROR ON ERROR),
@@ -902,10 +850,10 @@ IS
              l_fact_address
         FROM dual;
 
-      MI_Transaction.create_Savepoint(l_savepoint_name);
+      MI_Transaction.create_Savepoint( l_savepoint_Name );
 
       l_person_result :=
-         MI_Person_Api.get_Or_Create(
+         MI_Person_Api.get_Or_Create (
             p_inf_id      => cInf_Id,
             p_person_json => l_person_api_json
          );
@@ -917,8 +865,8 @@ IS
             p_log  => l_log
          );
 
-         RETURN
-            failure_From_Cause(
+         RETURN 
+         failure_From_Cause(
                p_code  => 'MI_0202_PERSON_FAILED',
                p_info  => 'Не удалось создать или найти person для MI_0202',
                p_cause => l_person_result
@@ -938,7 +886,6 @@ IS
                p_info  => 'MI_Person_Api did not return person_id',
                p_cause => l_person_result
             );
-
 
          MI_Transaction.rollback_Savepoint(
             p_name => l_savepoint_name,
@@ -1034,7 +981,7 @@ IS
    END create_Item_Impl;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE create_Item (
       p_req_id        IN  MI_REQ.REQ_ID%TYPE,
       p_payload_text  IN  CLOB,
@@ -1072,24 +1019,25 @@ IS
    END create_Item;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION call_Fps_Check (
       p_itm_id IN MI_0202.ITM_ID%TYPE
    )
       RETURN VARCHAR2
    IS
-      l_parameters AC.T_TabParameter :=
-         AC.T_TabParameter(TO_CHAR(p_itm_id));
+      l_parameters AC.T_TabParameter := AC.T_TabParameter(TO_CHAR(p_itm_id));
    BEGIN
+   
       RETURN
          AC.Get_Value2(
             cDefint  => cFps_Check,
             tabParam => l_parameters
          );
+         
    END call_Fps_Check;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE apply_Request (
       p_message_uuid           IN  MI_REQ.MESSAGE_UUID%TYPE,
       p_original_request_uuid  IN  MI_REQ.ORIGINAL_REQ_UUID%TYPE,
@@ -1117,6 +1065,7 @@ IS
       l_sqlerrm         VARCHAR2(2000);
 
       l_log             MI_Logger_T := g_log;
+      
    BEGIN
       p_req_id   := NULL;
       p_itm_id   := NULL;
@@ -1143,6 +1092,7 @@ IS
       END IF;
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
+      
          MI_ResultCtx.export_Jdbc_Result(
             p_result        => l_result,
             p_success_code  => RET_OK,
@@ -1150,10 +1100,12 @@ IS
             p_ret_code      => p_ret_code,
             p_ret_info      => p_ret_info
          );
+         
          RETURN;
+         
       END IF;
 
-      MI_Transaction.create_Savepoint(l_savepoint_name);
+      MI_Transaction.create_Savepoint( l_savepoint_name );
 
       l_phase := 'create_request';
 
@@ -1167,13 +1119,16 @@ IS
          );
 
       IF MI_ResultCtx.is_Failed(l_request_result) THEN
+
          l_result :=
             failure_From_Cause(
                p_code  => 'MI_0202_REQUEST_HEADER_FAILED',
                p_info  => 'Не удалось создать MI_REQ для MI_0202',
                p_cause => l_request_result
             );
+            
       ELSE
+      
          l_req_id :=
             MI_ResultCtx.result_Number(
                p_result => l_request_result,
@@ -1188,6 +1143,7 @@ IS
                   p_cause => l_request_result
                );
          ELSE
+         
             l_phase := 'create_item';
 
             l_item_result :=
@@ -1197,6 +1153,7 @@ IS
                );
 
             IF MI_ResultCtx.is_Failed(l_item_result) THEN
+            
                l_result :=
                   failure_From_Cause(
                      p_code  => 'MI_0202_ITEM_FAILED',
@@ -1204,6 +1161,7 @@ IS
                      p_cause => l_item_result
                   );
             ELSE
+            
                l_itm_id :=
                   MI_ResultCtx.result_Number(
                      p_result => l_item_result,
@@ -1218,7 +1176,8 @@ IS
                         p_cause => l_item_result
                      );
                ELSE
-                  l_phase := 'fps_check';
+               
+                  l_phase      := 'fps_check';
                   l_fps_result := call_Fps_Check(l_itm_id);
 
                   IF UPPER(SUBSTR(TRIM(l_fps_result), 1, 2)) = 'OK' THEN
@@ -1330,7 +1289,7 @@ IS
    END apply_Request;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE apply_Request (
       p_message_uuid           IN  MI_REQ.MESSAGE_UUID%TYPE,
       p_original_request_uuid  IN  MI_REQ.ORIGINAL_REQ_UUID%TYPE,
@@ -1359,13 +1318,13 @@ IS
    END apply_Request;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE get_Item_Row (
-      p_itm_id      IN  MI_0202.ITM_ID%TYPE,
-      p_item        OUT MI_0202%ROWTYPE,
-      p_person      OUT MI_PERSON%ROWTYPE,
-      p_links       OUT P2A_Row_List_t,
-      p_addresses   OUT Address_Row_List_t
+      p_itm_id    IN  MI_0202.ITM_ID%TYPE,
+      p_item      OUT MI_0202%ROWTYPE,
+      p_person    OUT MI_PERSON%ROWTYPE,
+      p_links     OUT P2A_Row_List_t,
+      p_addresses OUT Address_Row_List_t
    )
    IS
    BEGIN
@@ -1401,7 +1360,7 @@ IS
    END get_Item_Row;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Text (
       p_target IN OUT NOCOPY CLOB,
       p_text   IN            VARCHAR2
@@ -1414,7 +1373,7 @@ IS
    END append_Text;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Clob (
       p_target IN OUT NOCOPY CLOB,
       p_value  IN            CLOB
@@ -1427,7 +1386,7 @@ IS
    END append_Clob;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Comma (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN
@@ -1442,7 +1401,7 @@ IS
    END append_Comma;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_String_Value (
       p_target IN OUT NOCOPY CLOB,
       p_value  IN            CLOB
@@ -1465,10 +1424,11 @@ IS
       END LOOP;
 
       append_Text(p_target, '"');
+      
    END append_String_Value;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_String_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1482,7 +1442,7 @@ IS
    END append_String_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Clob_String_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1497,7 +1457,7 @@ IS
    END append_Clob_String_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Number_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1506,19 +1466,12 @@ IS
    )
    IS
    BEGIN
-      append_Comma(p_target, p_first);
-      append_Text(
-         p_target,
-         '"' || p_name || '":'
-         || CASE
-               WHEN p_value IS NULL THEN 'null'
-               ELSE REPLACE(TO_CHAR(p_value, 'TM9'), ',', '.')
-            END
-      );
+      append_Comma( p_target, p_first);
+      append_Text ( p_target, '"' || p_name || '":' || CASE WHEN p_value IS NULL THEN 'null' ELSE REPLACE(TO_CHAR(p_value, 'TM9'), ',', '.') END );
    END append_Number_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Date_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1527,19 +1480,11 @@ IS
    )
    IS
    BEGIN
-      append_String_Field(
-         p_target,
-         p_first,
-         p_name,
-         CASE
-            WHEN p_value IS NULL THEN NULL
-            ELSE TO_CHAR(p_value, 'YYYY-MM-DD')
-         END
-      );
+      append_String_Field( p_target, p_first, p_name, CASE WHEN p_value IS NULL THEN NULL ELSE TO_CHAR(p_value, 'YYYY-MM-DD') END );
    END append_Date_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Timestamp_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1548,19 +1493,11 @@ IS
    )
    IS
    BEGIN
-      append_String_Field(
-         p_target,
-         p_first,
-         p_name,
-         CASE
-            WHEN p_value IS NULL THEN NULL
-            ELSE TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF3')
-         END
-      );
+      append_String_Field( p_target, p_first, p_name, CASE WHEN p_value IS NULL THEN NULL ELSE TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF3') END );
    END append_Timestamp_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Timestamp_Ltz_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1569,19 +1506,11 @@ IS
    )
    IS
    BEGIN
-      append_String_Field(
-         p_target,
-         p_first,
-         p_name,
-         CASE
-            WHEN p_value IS NULL THEN NULL
-            ELSE TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM')
-         END
-      );
+      append_String_Field( p_target, p_first, p_name, CASE WHEN p_value IS NULL THEN NULL ELSE TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM') END );
    END append_Timestamp_Ltz_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Json_Field (
       p_target IN OUT NOCOPY CLOB,
       p_first  IN OUT NOCOPY BOOLEAN,
@@ -1601,7 +1530,7 @@ IS
    END append_Json_Field;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Item (
       p_target IN OUT NOCOPY CLOB,
       p_item   IN            MI_0202%ROWTYPE
@@ -1634,7 +1563,7 @@ IS
    END append_Item;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Person (
       p_target IN OUT NOCOPY CLOB,
       p_person IN            MI_PERSON%ROWTYPE
@@ -1678,7 +1607,7 @@ IS
    END append_Person;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE append_Address (
       p_target  IN OUT NOCOPY CLOB,
       p_address IN            MI_ADDR%ROWTYPE
@@ -1716,7 +1645,7 @@ IS
    END append_Address;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION get_Item_Json (
       p_itm_id IN MI_0202.ITM_ID%TYPE
    )
@@ -1731,6 +1660,7 @@ IS
       l_first      BOOLEAN := TRUE;
       l_address_first BOOLEAN := TRUE;
    BEGIN
+   
       get_Item_Row(
          p_itm_id    => p_itm_id,
          p_item      => l_item,
@@ -1755,14 +1685,14 @@ IS
          append_Person(l_json, l_person);
       END IF;
 
-      append_Comma(l_json, l_first);
-      append_Text(l_json, '"addresses":[');
+      append_Comma( l_json, l_first );
+      append_Text ( l_json, '"addresses":[' );
 
       IF l_links.COUNT > 0 THEN
          FOR i IN 1 .. l_links.COUNT LOOP
             append_Comma(l_json, l_address_first);
-            append_Text(l_json, '{');
-            append_Text(l_json, '"itype":' || TO_CHAR(l_links(i).ITYPE, 'TM9'));
+            append_Text( l_json, '{');
+            append_Text( l_json, '"itype":' || TO_CHAR(l_links(i).ITYPE, 'TM9'));
             append_Text(
                l_json,
                ',"dbeg_reg":'

@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {15.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -124,6 +124,29 @@ IS
       p_req_id IN MI_REQ.REQ_ID%TYPE
    );
 
+   /* */
+   PROCEDURE get_Schedule_Config (
+      p_use_Schedule  OUT  PLS_INTEGER,
+      p_is_Workday    OUT  PLS_INTEGER,
+      p_begin_time    OUT  VARCHAR2,          -- 'HH24:MI'
+      p_end_time      OUT  VARCHAR2,
+      p_schedule_info OUT  VARCHAR2,
+      p_resolved_date OUT  DATE,
+      p_ret_code      OUT  PLS_INTEGER,
+      p_ret_info      OUT  VARCHAR2,
+      p_on_date       IN   DATE DEFAULT NULL
+   );
+   
+   /* 
+      Принудительный сброс кэша расписания.
+      
+      Вызывать, когда состав сотрудников или календарь 
+      изменились в течение дня и результат должен 
+      пересчитаться немедленно.
+   */
+   PROCEDURE reset_Schedule_Cache;
+
+
 END MI_0600_Api;
 /
 CREATE OR REPLACE PACKAGE BODY MI_0600_Api
@@ -132,15 +155,14 @@ IS
    /* Имя журнала пакета. */
    cLogger CONSTANT VARCHAR2(64) := 'mi.0600';
 
-
+   /* Глобальный логгер */
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
-
    
    /* Исключение конфликта имени архива для проброса в вызывающий код. */
    e_Duplicate_Archive EXCEPTION;
    PRAGMA EXCEPTION_INIT(e_Duplicate_Archive, -20022);
 
-
+   /* Версия */
    FUNCTION get_Version
       RETURN VARCHAR2
    IS
@@ -970,6 +992,271 @@ IS
       END IF;
 
    END on_Request_Sent;
+
+
+   /* 
+    * Кэшируемый расчёт расписания. Зависит ТОЛЬКО от даты.
+    * Формат строки: 'use|workday|beg|end'
+    *   use     - 1/0 (расписание используется)
+    *   workday - 1/0 (рабочий день; NULL -> пустое поле)
+    *   beg,end - границы рабочего окна 'HH24:MI' (min у всех доступных,
+    *             max у всех доступных; пустое поле -> сотрудников нет)
+    */
+   FUNCTION get_Sched_Calc( p_day IN DATE )
+      RETURN VARCHAR2
+         RESULT_CACHE
+      RELIES_ON ( 
+         usr, usr_block_period /* + таблицы, читаемые XXI_User.Get_Account_Status и ODB_Pkg.Is_Action */ 
+      )
+   IS
+      c_Def_Day_Beg  CONSTANT NUMBER := 10 / 24;   -- 10:00
+      c_Def_Day_End  CONSTANT NUMBER := 18 / 24;   -- 18:00
+
+      l_use_sched    VARCHAR2(4000);
+      l_use          PLS_INTEGER;
+      l_currency     VARCHAR2(100);
+      l_workday      PLS_INTEGER;
+      l_min_frac     NUMBER;
+      l_max_frac     NUMBER;
+   BEGIN
+
+      l_use_sched := mi_prp.get_wsp_property( 600, 'USE_SCHEDULE', '1' );
+      l_use       := CASE WHEN MI_utils.to_bool(l_use_sched) THEN 1 ELSE 0 END;
+
+      IF l_use = 0 THEN
+         RETURN '0|||';
+      END IF;
+
+      l_currency := mi_prp.get_wsp_property( 600, 'CURRENCY', NULL );
+
+      -- Календарь не смог ответить (свойство не задано) - считаем день рабочим
+      l_workday := 1 - NVL( pcaliso.is_workday( l_currency, p_day ), 0 );
+      IF l_workday > 1 THEN
+         l_workday := 1;
+      END IF;
+
+      IF l_workday = 0 THEN
+         RETURN '1|0||';
+      END IF;
+
+      -- Доступные сотрудники: OPEN, не уволен, нет блокировки НА ЭТУ ДАТУ,
+      -- есть права на АРМ. Окна - только дневные (дробь суток).
+      WITH duty_staff AS (
+        SELECT NVL( CAST(usr.tWRTstart AS DATE) - TRUNC(CAST(usr.tWRTstart AS DATE)),
+                    c_Def_Day_Beg ) AS beg_frac,
+               NVL( CAST(usr.tWRTend   AS DATE) - TRUNC(CAST(usr.tWRTend   AS DATE)),
+                    c_Def_Day_End ) AS end_frac
+          FROM usr
+         WHERE XXI_User.Get_Account_Status( usr.cUSRlogname ) = 'OPEN'
+           AND usr.dUSRfire IS NULL
+           AND NOT EXISTS (
+                  SELECT NULL
+                    FROM usr_block_period
+                   WHERE user_id = usr.iUSRid
+                     AND TRUNC(p_day) BETWEEN date_from AND date_to )
+           AND ODB_Pkg.Is_Action( 6144, usr.iUSRid ) > 0
+      )
+      SELECT MIN( s.beg_frac ),
+             MAX( s.end_frac )
+        INTO l_min_frac,
+             l_max_frac
+        FROM duty_staff s;
+
+      IF l_min_frac IS NULL THEN
+         -- Доступных сотрудников нет
+         RETURN '1|1||';
+      END IF;
+
+      RETURN '1|1|' || TO_CHAR( TRUNC(p_day) + l_min_frac, 'HH24:MI' ) || '|' || TO_CHAR( TRUNC(p_day) + l_max_frac, 'HH24:MI' );
+
+   END get_Sched_Calc;
+
+
+   /* */
+   PROCEDURE get_Schedule_Config (
+      p_use_schedule  OUT  PLS_INTEGER,
+      p_is_workday    OUT  PLS_INTEGER,
+      p_begin_time    OUT  VARCHAR2,          -- 'HH24:MI'
+      p_end_time      OUT  VARCHAR2,
+      p_schedule_info OUT  VARCHAR2,
+      p_resolved_date OUT  DATE,
+      p_ret_code      OUT  PLS_INTEGER,
+      p_ret_info      OUT  VARCHAR2,
+      p_on_date       IN   DATE DEFAULT NULL
+   )
+   IS
+      l_moment       DATE;      -- полный момент: дата + время
+      
+      l_day          DATE;      -- обрезанная дата (ключ кэша)
+      l_calc         VARCHAR2(4000);
+
+      l_use_f        VARCHAR2(100);
+      l_work_f       VARCHAR2(100);
+      l_beg_f        VARCHAR2(100);
+      l_end_f        VARCHAR2(100);
+
+      l_pos1         PLS_INTEGER;
+      l_pos2         PLS_INTEGER;
+      l_pos3         PLS_INTEGER;
+
+      l_beg_min      PLS_INTEGER;
+      l_end_min      PLS_INTEGER;
+      l_now_min      PLS_INTEGER;
+      l_duty         PLS_INTEGER;
+   BEGIN
+
+      g_log.enter_f (
+         p_function_name => 'get_schedule_config',
+         p_message_text  => 'Запрос конфигурации расписания, p_on_date=' || NVL(TO_CHAR(p_on_date, 'YYYY-MM-DD HH24:MI'), '<NULL>')
+      );
+
+      p_use_schedule  := NULL;
+      p_is_workday    := NULL;
+      p_begin_time    := NULL;
+      p_end_time      := NULL;
+      p_schedule_info := NULL;
+      p_resolved_date := NULL;
+      p_ret_code      := RET_FAIL;
+      p_ret_info      := NULL;
+
+      BEGIN
+
+         -- Полный момент (не TRUNC!): если дату не передали - "сейчас"
+         l_moment       := NVL( p_on_date, SYSDATE );
+         l_day          := TRUNC( l_moment );
+         p_resolved_date := l_day;
+
+         -- Кэшируемая часть: одна запись на дату, живёт в SGA
+         l_calc := get_Sched_Calc( l_day );
+
+         -- Разбор строки 'use|workday|beg|end'
+         l_pos1   := INSTR( l_calc, '|', 1, 1 );
+         l_pos2   := INSTR( l_calc, '|', 1, 2 );
+         l_pos3   := INSTR( l_calc, '|', 1, 3 );
+
+         l_use_f  := SUBSTR( l_calc, 1, l_pos1 - 1 );
+         l_work_f := SUBSTR( l_calc, l_pos1 + 1, l_pos2 - l_pos1 - 1 );
+         l_beg_f  := SUBSTR( l_calc, l_pos2 + 1, l_pos3 - l_pos2 - 1 );
+         l_end_f  := SUBSTR( l_calc, l_pos3 + 1 );
+
+         p_use_schedule := TO_NUMBER( l_use_f );
+         p_is_workday   := CASE WHEN l_work_f IS NULL THEN NULL ELSE TO_NUMBER( l_work_f ) END;
+
+         IF p_use_schedule = 0 THEN
+            -- Расписание не используется, остальные параметры игнорируются
+            NULL;
+         ELSIF 
+            p_is_workday = 0 THEN p_schedule_info := '{"working":false' || ',"reason":"nonWorkingDay"' || ',"resolvedDate":"' || TO_CHAR(l_day, 'YYYY-MM-DD') || '"}';
+         ELSE
+
+            -- Момент суток в минутах: 0..1439
+            l_now_min := ROUND( ( l_moment - TRUNC(l_moment) ) * 1440 );
+            l_duty    := 0;
+
+            IF l_beg_f IS NOT NULL 
+            THEN
+               l_beg_min := TO_NUMBER( SUBSTR( l_beg_f, 1, 2 ) ) * 60
+                          + TO_NUMBER( SUBSTR( l_beg_f, 4, 2 ) );
+               l_end_min := TO_NUMBER( SUBSTR( l_end_f, 1, 2 ) ) * 60
+                          + TO_NUMBER( SUBSTR( l_end_f, 4, 2 ) );
+
+               IF l_beg_min <= l_now_min AND l_now_min <= l_end_min THEN
+                  l_duty := 1;
+               END IF;
+               
+            END IF;
+
+            IF l_duty = 1 THEN
+            
+               p_begin_time := l_beg_f;
+               p_end_time   := l_end_f;
+
+               p_schedule_info := '{"working":true'
+                  || ',"resolvedDate":"' || TO_CHAR(l_day, 'YYYY-MM-DD') || '"'
+                  || ',"day_beg":' ||
+                     CASE WHEN p_begin_time IS NULL
+                          THEN 'null'
+                          ELSE '"' || p_begin_time || '"'
+                     END
+                  || ',"day_end":' ||
+                     CASE WHEN p_end_time IS NULL
+                          THEN 'null'
+                          ELSE '"' || p_end_time || '"'
+                     END
+                  || '}';
+                  
+            ELSE
+            
+               p_schedule_info := '{"working":false'
+                  || ',"reason":"noUsersOnDuty"'
+                  || ',"resolvedDate":"' || TO_CHAR(l_day, 'YYYY-MM-DD') || '"}';
+                  
+            END IF;
+
+         END IF;
+
+         p_ret_code := RET_OK;
+
+         g_log.info (
+            p_message_text => 'Конфигурация получена: use=' || l_use_f
+               || ', workday=' || NVL(l_work_f, '<NULL>')
+               || ', duty=' || l_duty
+               || ', beg=' || NVL(l_beg_f, '<NULL>')
+               || ', end=' || NVL(l_end_f, '<NULL>')
+               || ', cache_day=' || TO_CHAR(l_day, 'YYYY-MM-DD')
+         );
+
+      EXCEPTION
+         WHEN OTHERS THEN
+            p_ret_info := TO_CHAR(SQLCODE) || ': ' || SUBSTR(SQLERRM, 1, 4000);
+            g_log.log_Exception (
+               p_function_name => 'get_Schedule_Config',
+               p_sqlcode       => SQLCODE,
+               p_sqlerrm       => SQLERRM,
+               p_action_code   => 'get',
+               p_details_text  => ''
+            );
+            -- Кэш при падении вызова не сохраняется:
+            -- следующий запрос автоматически пересчитается
+      END;
+
+      g_log.exit_f (
+         p_function_name => 'get_Schedule_Config',
+         p_message_text  => 'ret_code=' || p_ret_code
+           || ', use_schedule='  || NVL( TO_CHAR(p_use_schedule), '<NULL>')
+           || ', is_workday='    || NVL( TO_CHAR(p_is_workday), '<NULL>')
+           || ', begin_time='    || NVL( p_begin_time, '<NULL>')
+           || ', end_time='      || NVL( p_end_time, '<NULL>')
+           || ', resolved_date=' || NVL( TO_CHAR(p_resolved_date, 'YYYY-MM-DD'), '<NULL>')
+           || ', info='          || NVL( p_ret_info, '<NULL>')
+      );
+
+   END get_Schedule_Config;
+
+
+
+   /* 
+      Принудительный сброс кэша расписания.
+      
+      Вызывать, когда состав сотрудников или календарь 
+      изменились в течение дня и результат должен 
+      пересчитаться немедленно.
+   */
+   PROCEDURE reset_Schedule_Cache
+   IS
+   BEGIN
+   
+      DBMS_RESULT_CACHE.INVALIDATE(
+         owner => USER,
+         NAME  => 'GET_SCHED_CALC'
+      );
+
+      g_log.info (
+         p_message_text  => 'reset_Schedule_Cache: Кэш расписания сброшен (result cache инвалидирован)'
+      );
+      
+   END reset_Schedule_Cache;
+
 
 END MI_0600_Api;
 /
