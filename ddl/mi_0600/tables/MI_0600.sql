@@ -39,6 +39,8 @@ CREATE TABLE MI_0600
    TRES_TIME        TIMESTAMP WITH LOCAL TIME ZONE,
    CRES_INFO        CLOB,
    ERROR_CODE       VARCHAR2(100),
+   TAKEN_AT         TIMESTAMP(6) WITH LOCAL TIME ZONE,
+   PROCESSED_AT     TIMESTAMP(6) WITH LOCAL TIME ZONE,
 
    CONSTRAINT CK_MI_0600__EXTERNAL_UUID
       CHECK (
@@ -251,3 +253,8 @@ COMMENT ON COLUMN MI_0600_F.ITM_ID IS
 
 COMMENT ON COLUMN MI_0600_F.CZIP_FILE_NAME IS
    'Имя файла внутри ZIP-архива';
+
+COMMENT ON COLUMN MI_0600.TAKEN_AT IS
+   'Дата и время взятия входящего ZIP-архива в обработку исполнительным модулем.';
+COMMENT ON COLUMN MI_0600.PROCESSED_AT IS
+   'Дата и время успешного завершения обработки входящего ZIP-архива исполнительным модулем.';

@@ -35,10 +35,14 @@ DECLARE
    l_info       VARCHAR2(4000);
    l_names_count PLS_INTEGER;
    l_saved_count MI_0600.IZIP_FILES_COUNT%TYPE;
-   l_ready_at   MI_0600.READY_AT%TYPE;
-   l_ready_after MI_0600.READY_AT%TYPE;
+   l_queue_start MI_0600.CREATED_AT%TYPE;
+   l_taken_id   MI_0600.ITM_ID%TYPE;
+   l_taken_inf  MI_REQ.INF_ID%TYPE;
+   l_taken_name MI_0600.CZIP_NAME%TYPE;
    l_taken_at   MI_0600.TAKEN_AT%TYPE;
    l_taken_after MI_0600.TAKEN_AT%TYPE;
+   l_processed_at MI_0600.PROCESSED_AT%TYPE;
+   l_processed_after MI_0600.PROCESSED_AT%TYPE;
 
    PROCEDURE assert_True(p_condition IN BOOLEAN, p_message IN VARCHAR2)
    IS
@@ -94,13 +98,6 @@ DECLARE
       RETURN l_count = 1;
    END is_Ready;
 
-   PROCEDURE assert_Unavailable(p_itm_id IN MI_0600.ITM_ID%TYPE)
-   IS
-   BEGIN
-      MI_0600_Inbox_Api.take_Archive(p_itm_id, l_received, l_ret_code);
-      assert_True(l_ret_code = MI_0600_Api.RET_NO_DATA, 'expected RET_NO_DATA for ' || p_itm_id);
-      assert_True(l_received IS NULL, 'unavailable row exposed a BLOB');
-   END assert_Unavailable;
 BEGIN
    SAVEPOINT before_inbox_smoke;
    DBMS_LOB.createtemporary(l_zip, TRUE);
@@ -118,8 +115,6 @@ BEGIN
    assert_True(l_names_count = 1, 'expected one row for the shared base name');
    SELECT COUNT(*) INTO l_names_count FROM MI_0600_F WHERE ITM_ID = l_incoming AND CZIP_FILE_NAME = 'doc.xml';
    assert_True(l_names_count = 1, 'base name missing');
-   SELECT READY_AT INTO l_ready_at FROM MI_0600 WHERE ITM_ID = l_incoming;
-
    l_message_only := receive_Archive(l_zip, l_message_archive_name, p_message_uuid => l_message_uuid);
    l_repeated := receive_Archive(l_other_zip, p_message_uuid => l_message_uuid, p_entry_count => 1,
                                 p_expected_code => MI_0600_Api.RET_EXISTS);
@@ -141,31 +136,48 @@ BEGIN
       l_info, NULL, NULL, NULL, 0
    );
    assert_True(l_ret_code = MI_0600_Api.RET_OK, l_info);
-   UPDATE MI_0600 SET READY_AT = SYSTIMESTAMP WHERE ITM_ID = l_outgoing;
    assert_True(NOT is_Ready(l_outgoing), 'outgoing archive is visible');
-   assert_Unavailable(l_outgoing);
+
+   -- Only the smoke rows may be claimed by the subsequent take_Zip call.
+   SELECT MIN(CREATED_AT) INTO l_queue_start FROM V_MI_0600_INCOMING_READY;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '2' SECOND WHERE ITM_ID = l_incoming;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '1' SECOND WHERE ITM_ID = l_message_only;
 
    SAVEPOINT before_take;
 
-   MI_0600_Inbox_Api.take_Archive(l_incoming, l_received, l_ret_code);
-   assert_True(l_ret_code = MI_0600_Api.RET_OK, 'take_Archive failed');
+   MI_0600_Api.complete_Zip(l_incoming, l_processed_at);
+   assert_True(l_processed_at IS NULL, 'unclaimed archive was completed');
+
+   MI_0600_Api.take_Zip(l_taken_id, l_taken_inf, l_taken_name, l_received);
+   assert_True(l_taken_id = l_incoming AND l_taken_inf = 602 AND l_taken_name = l_archive_name,
+               'take_Zip did not return the first incoming archive');
    assert_True(DBMS_LOB.compare(l_zip, l_received) = 0, 'ZIP bytes changed');
 
-   SELECT TAKEN_AT INTO l_taken_at FROM MI_0600 WHERE ITM_ID = l_incoming;
-   assert_True(l_taken_at IS NOT NULL, 'timestamp missing');
+   SELECT TAKEN_AT, PROCESSED_AT INTO l_taken_at, l_processed_at FROM MI_0600 WHERE ITM_ID = l_incoming;
+   assert_True(l_taken_at IS NOT NULL AND l_processed_at IS NULL, 'take_Zip set incorrect timestamps');
    assert_True(NOT is_Ready(l_incoming), 'taken archive is still visible');
+   assert_True(is_Ready(l_message_only), 'take_Zip claimed more than one archive');
+
+   MI_0600_Api.complete_Zip(l_taken_id, l_processed_at);
+   assert_True(l_processed_at IS NOT NULL, 'completion did not set PROCESSED_AT');
+   MI_0600_Api.complete_Zip(l_taken_id, l_processed_after);
+   assert_True(l_processed_at = l_processed_after, 'repeat completion changed PROCESSED_AT');
+
    l_repeated := receive_Archive(l_other_zip, p_original_req_uuid => UPPER(l_original_request_uuid),
                                 p_entry_count => 1, p_expected_code => MI_0600_Api.RET_EXISTS);
    assert_True(l_repeated = l_incoming AND l_req_id = l_incoming_req_id AND l_saved_count = 2,
                'duplicate ORIGINAL_REQ_UUID changed stored result');
-   SELECT BZIP_DATA, READY_AT, TAKEN_AT INTO l_stored, l_ready_after, l_taken_after
+   SELECT BZIP_DATA, TAKEN_AT, PROCESSED_AT INTO l_stored, l_taken_after, l_processed_after
      FROM MI_0600 WHERE ITM_ID = l_incoming;
    assert_True(DBMS_LOB.compare(l_zip, l_stored) = 0, 'duplicate changed BLOB');
-   assert_True(l_ready_at = l_ready_after AND l_taken_at = l_taken_after, 'duplicate changed timestamps');
+   assert_True(l_taken_at = l_taken_after AND l_processed_at = l_processed_after,
+               'duplicate changed processing timestamps');
    assert_True(NOT is_Ready(l_incoming), 'repeat made a taken archive ready');
-   assert_Unavailable(l_incoming);
 
    ROLLBACK TO before_take;
+   SELECT TAKEN_AT, PROCESSED_AT INTO l_taken_after, l_processed_after
+     FROM MI_0600 WHERE ITM_ID = l_incoming;
+   assert_True(l_taken_after IS NULL AND l_processed_after IS NULL, 'rollback left processing timestamps');
    assert_True(is_Ready(l_incoming), 'rollback did not restore readiness');
 
    ROLLBACK TO before_inbox_smoke;
