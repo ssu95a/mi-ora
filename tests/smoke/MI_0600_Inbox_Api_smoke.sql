@@ -86,18 +86,6 @@ DECLARE
       RETURN l_itm_id;
    END receive_Archive;
 
-   FUNCTION is_Ready(p_itm_id IN MI_0600.ITM_ID%TYPE)
-      RETURN BOOLEAN
-   IS
-      l_count NUMBER;
-   BEGIN
-      SELECT COUNT(*)
-        INTO l_count
-        FROM V_MI_0600_INCOMING_READY
-       WHERE ITM_ID = p_itm_id;
-      RETURN l_count = 1;
-   END is_Ready;
-
 BEGIN
    SAVEPOINT before_inbox_smoke;
    DBMS_LOB.createtemporary(l_zip, TRUE);
@@ -109,7 +97,6 @@ BEGIN
    l_incoming_req_id := l_req_id;
    assert_True(l_incoming_req_id IS NOT NULL AND l_incoming IS NOT NULL, 'missing IDs');
    assert_True(l_saved_count = 2, 'expected ZIP entry count');
-   assert_True(is_Ready(l_incoming), 'published incoming archive is missing');
 
    SELECT COUNT(*) INTO l_names_count FROM MI_0600_F WHERE ITM_ID = l_incoming;
    assert_True(l_names_count = 1, 'expected one row for the shared base name');
@@ -128,7 +115,6 @@ BEGIN
    assert_True(l_repeated IS NULL AND l_req_id IS NULL AND l_saved_count IS NULL, 'failed call returned IDs or count');
    SELECT COUNT(*) INTO l_names_count FROM MI_REQ WHERE INF_ID = 602 AND ORIGINAL_REQ_UUID = l_bad_uuid;
    assert_True(l_names_count = 0, 'file insert failure left a request behind');
-   assert_True(is_Ready(l_incoming), 'operation rollback removed earlier work in the caller transaction');
 
    MI_0600_Api.create_Request(
       601, 'SMOKE_' || MI_Utils.uuid_V7 || '.zip', l_zip, DBMS_LOB.getlength(l_zip),
@@ -136,10 +122,10 @@ BEGIN
       l_info, NULL, NULL, NULL, 0
    );
    assert_True(l_ret_code = MI_0600_Api.RET_OK, l_info);
-   assert_True(NOT is_Ready(l_outgoing), 'outgoing archive is visible');
 
-   -- Only the smoke rows may be claimed by the subsequent take_Zip call.
-   SELECT MIN(CREATED_AT) INTO l_queue_start FROM V_MI_0600_INCOMING_READY;
+   -- The outgoing fixture is older, but take_Zip must skip it.
+   SELECT MIN(CREATED_AT) INTO l_queue_start FROM MI_0600;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '3' SECOND WHERE ITM_ID = l_outgoing;
    UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '2' SECOND WHERE ITM_ID = l_incoming;
    UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '1' SECOND WHERE ITM_ID = l_message_only;
 
@@ -155,8 +141,8 @@ BEGIN
 
    SELECT TAKEN_AT, PROCESSED_AT INTO l_taken_at, l_processed_at FROM MI_0600 WHERE ITM_ID = l_incoming;
    assert_True(l_taken_at IS NOT NULL AND l_processed_at IS NULL, 'take_Zip set incorrect timestamps');
-   assert_True(NOT is_Ready(l_incoming), 'taken archive is still visible');
-   assert_True(is_Ready(l_message_only), 'take_Zip claimed more than one archive');
+   SELECT TAKEN_AT INTO l_taken_after FROM MI_0600 WHERE ITM_ID = l_message_only;
+   assert_True(l_taken_after IS NULL, 'take_Zip claimed more than one archive');
 
    MI_0600_Api.complete_Zip(l_taken_id, l_processed_at);
    assert_True(l_processed_at IS NOT NULL, 'completion did not set PROCESSED_AT');
@@ -172,13 +158,15 @@ BEGIN
    assert_True(DBMS_LOB.compare(l_zip, l_stored) = 0, 'duplicate changed BLOB');
    assert_True(l_taken_at = l_taken_after AND l_processed_at = l_processed_after,
                'duplicate changed processing timestamps');
-   assert_True(NOT is_Ready(l_incoming), 'repeat made a taken archive ready');
+   MI_0600_Api.take_Zip(l_taken_id, l_taken_inf, l_taken_name, l_received);
+   assert_True(l_taken_id = l_message_only, 'take_Zip picked an already taken archive');
 
    ROLLBACK TO before_take;
    SELECT TAKEN_AT, PROCESSED_AT INTO l_taken_after, l_processed_after
      FROM MI_0600 WHERE ITM_ID = l_incoming;
    assert_True(l_taken_after IS NULL AND l_processed_after IS NULL, 'rollback left processing timestamps');
-   assert_True(is_Ready(l_incoming), 'rollback did not restore readiness');
+   MI_0600_Api.take_Zip(l_taken_id, l_taken_inf, l_taken_name, l_received);
+   assert_True(l_taken_id = l_incoming, 'take_Zip did not return the archive after rollback');
 
    ROLLBACK TO before_inbox_smoke;
    DBMS_LOB.freetemporary(l_zip);
