@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Logger
 AS
   
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {16.12.2026} Sulimoff$';
 
    -- Уровни логирования.
    --
