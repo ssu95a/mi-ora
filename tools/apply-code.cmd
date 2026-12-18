@@ -3,6 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 
 rem Compile stored code in dependency order against the installed schema.
 rem Add new stored-code files to this list in dependency order.
+rem On first deployment apply ddl\core\tables\MI_CACHE.sql separately.
 
 pushd "%~dp0.." || exit /b 9
 
@@ -12,6 +13,7 @@ call "%~dp0apply-sql.cmd" ^
    "ddl\core\packages\MI_ResultCtx.sql" ^
    "ddl\core\packages\MI_Logger.sql" ^
    "ddl\core\types\MI_Logger_T.sql" ^
+   "ddl\core\packages\MI_Cache_Api.sql" ^
    "ddl\core\packages\MI_Transaction.sql" ^
    "ddl\core\packages\MI_Request_Api.sql" ^
    "ddl\core\packages\MI_Response_Api.sql" ^
