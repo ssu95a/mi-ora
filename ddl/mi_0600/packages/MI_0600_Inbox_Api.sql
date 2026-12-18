@@ -1,10 +1,11 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {16.12.2026} Sulimoff$';
 
    /*
-      Регистрирует и публикует ZIP для 602/604/612 в транзакции caller.
+      Регистрирует ZIP для 602/604/612 в транзакции вызывающей стороны.
+      Архив доступен для выдачи через MI_0600_Api.take_Zip после COMMIT.
       IZIP_FILES_COUNT хранит число файловых записей ZIP, p_file_names
       содержит уникальные базовые имена. Эти количества могут различаться.
       RET_EXISTS возвращает ранее сохранённые идентификаторы и число файлов.
@@ -23,18 +24,6 @@ IS
       p_saved_files_count     OUT MI_0600.IZIP_FILES_COUNT%TYPE,
       p_ret_code              OUT NUMBER,
       p_ret_info              OUT VARCHAR2
-   );
-
-   /*
-      Возвращает исходный ZIP по ITM_ID и устанавливает TAKEN_AT.
-      RET_NO_DATA, если строка недоступна, в том числе занята другим потребителем.
-      Вызывающая сторона читает BLOB в этой же транзакции и фиксирует
-      её после получения ZIP. При прерванном чтении выполняет ROLLBACK.
-   */
-   PROCEDURE take_Archive (
-      p_itm_id    IN  MI_0600.ITM_ID%TYPE,
-      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE,
-      p_ret_code  OUT NUMBER
    );
 
 END MI_0600_Inbox_Api;
@@ -136,24 +125,10 @@ IS
          MI_ResultCtx.raise_Error('MI_0600_INCOMING_ITEM_MISSING', 'Registration did not return REQ_ID and ITM_ID');
       END IF;
 
-      IF l_ret_code = MI_0600_Api.RET_OK THEN
-         UPDATE MI_0600
-            SET READY_AT = SYSTIMESTAMP
-          WHERE ITM_ID = l_itm_id
-            AND REQ_ID = l_req_id
-            AND READY_AT IS NULL
-            AND TAKEN_AT IS NULL
-         RETURNING IZIP_FILES_COUNT INTO p_saved_files_count;
-
-         IF SQL%ROWCOUNT <> 1 THEN
-            MI_ResultCtx.raise_Error('MI_0600_INCOMING_PUBLISH_FAILED', 'Could not set READY_AT');
-         END IF;
-      ELSE
-         SELECT IZIP_FILES_COUNT
-           INTO p_saved_files_count
-           FROM MI_0600
-          WHERE ITM_ID = l_itm_id AND REQ_ID = l_req_id;
-      END IF;
+      SELECT IZIP_FILES_COUNT
+        INTO p_saved_files_count
+        FROM MI_0600
+       WHERE ITM_ID = l_itm_id AND REQ_ID = l_req_id;
 
       p_req_id   := l_req_id;
       p_itm_id   := l_itm_id;
@@ -195,63 +170,5 @@ IS
 
    END receive_Archive;
 
-   PROCEDURE take_Archive (
-      p_itm_id    IN  MI_0600.ITM_ID%TYPE,
-      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE,
-      p_ret_code  OUT NUMBER
-   )
-   IS
-      l_inf_id MI_REQ.INF_ID%TYPE;
-      l_req_id MI_REQ.REQ_ID%TYPE;
-      l_log    MI_Logger_T := g_log;
-   BEGIN
-      p_bzip_data := NULL;
-      p_ret_code  := MI_0600_Api.RET_NO_DATA;
-      l_log.context(p_itm_id => p_itm_id);
-
-      BEGIN
-         SELECT r.INF_ID, r.REQ_ID
-           INTO l_inf_id, l_req_id
-           FROM MI_0600 i
-           JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
-          WHERE i.ITM_ID = p_itm_id
-            AND r.INF_ID IN (602, 604, 612)
-            AND i.READY_AT IS NOT NULL
-            AND i.TAKEN_AT IS NULL
-            AND i.BZIP_DATA IS NOT NULL
-            FOR UPDATE OF i.TAKEN_AT SKIP LOCKED;
-      EXCEPTION
-         WHEN NO_DATA_FOUND THEN
-            l_log.debug(p_message_text => 'RET_NO_DATA', p_action_code => 'take_archive');
-            RETURN;
-      END;
-
-      l_log.context(p_inf_id => l_inf_id, p_req_id => l_req_id, p_itm_id => p_itm_id);
-
-      UPDATE MI_0600
-         SET TAKEN_AT = SYSTIMESTAMP
-       WHERE ITM_ID = p_itm_id
-         AND READY_AT IS NOT NULL
-         AND TAKEN_AT IS NULL
-         AND BZIP_DATA IS NOT NULL
-       RETURNING BZIP_DATA INTO p_bzip_data;
-
-      IF SQL%ROWCOUNT = 1 THEN
-         p_ret_code := MI_0600_Api.RET_OK;
-         l_log.info(p_message_text => 'RET_OK', p_action_code => 'take_archive');
-      ELSE
-         p_bzip_data := NULL;
-         l_log.debug(p_message_text => 'RET_NO_DATA', p_action_code => 'take_archive');
-      END IF;
-   EXCEPTION
-      WHEN OTHERS THEN
-         l_log.error(
-            p_message_text => 'MI_0600_INCOMING_TAKE_FAILED',
-            p_action_code  => 'take_archive',
-            p_details_text => TO_CLOB(DBMS_UTILITY.format_error_stack)
-                              || CHR(10) || DBMS_UTILITY.format_error_backtrace
-         );
-         RAISE;
-   END take_Archive;
 END MI_0600_Inbox_Api;
 /

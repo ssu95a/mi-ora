@@ -26,7 +26,6 @@ call "%~dp0apply-sql.cmd" ^
    "ddl\mi_0600\packages\MI_0606_Api.sql" ^
    "ddl\mi_0600\packages\MI_0607_Api.sql" ^
    "ddl\mi_0007\views\V_MI_0007.sql" ^
-   "ddl\mi_0600\views\V_MI_0600_INCOMING_READY.sql" ^
    "ddl\mi_0600\triggers\T_AU_MI_REQ__0600_SENT.sql"
 set "RC=%ERRORLEVEL%"
 popd

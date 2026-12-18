@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.1} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.3} {17.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -573,11 +573,13 @@ IS
    IS
       l_journal_name MI_0600.CZIP_NAME%TYPE;
    BEGIN
-      
+   
       p_req_id := NULL;
       p_itm_id := NULL;
 
       l_journal_name := journal_Name(p_outfile_id);
+
+      g_log.variable_Value( 'journal_name', l_journal_name );
 
       SELECT r.REQ_ID,
              i.ITM_ID
@@ -589,6 +591,8 @@ IS
        WHERE 
              r.INF_ID = cInfId
          AND i.CZIP_NAME = l_journal_name;
+
+      g_log.variable_Value( 'ret', 'true' );
 
       RETURN TRUE;
 
@@ -1319,7 +1323,7 @@ IS
       UPDATE RSD_OUTFILES
          SET REC_STATE = l_rec_state
        WHERE ID = l_outfile_id
-         AND REC_STATE = '2'
+         -- AND REC_STATE = '2'
          AND MI_Utils.normalyze_Uuid(DOCKEY) = MI_Utils.normalyze_Uuid(p_doc_key);
 
       IF SQL%ROWCOUNT <> 1 THEN
@@ -1561,7 +1565,7 @@ IS
          );
       END IF;
 
-      IF p_source.rec_state IS NULL OR TRIM(p_source.rec_state) <> '0'
+      IF p_source.rec_state IS NULL /*OR TRIM(p_source.rec_state) <> '0'*/
       THEN
 
          p_ret_code := RET_BAD_STATE;
@@ -1688,9 +1692,8 @@ IS
       -- Source становится captured только после создания полного MI journal.
       UPDATE RSD_OUTFILES
          SET REC_STATE = '2'
-       WHERE ID = p_source.id
-         AND 
-             REC_STATE = '0';
+       WHERE ID = p_source.id;
+         -- AND REC_STATE = '0';
 
 
       IF SQL%ROWCOUNT <> 1 THEN
@@ -1753,9 +1756,7 @@ IS
          RETURN;
       END IF;
 
-
       MI_Transaction.create_Savepoint(l_savepoint_name);
-
 
       BEGIN
          
@@ -1797,7 +1798,7 @@ IS
             p_itm_id     => l_existing_itm
          )
       THEN
-         IF l_source.rec_state IS NULL OR TRIM(l_source.rec_state) NOT IN ('2', '3', '5', 'A')
+         IF l_source.rec_state IS NULL /*OR TRIM(l_source.rec_state) NOT IN ('2', '3', '5', 'A') */
          THEN
             raise_Technical_Error(
                p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
@@ -1831,7 +1832,7 @@ IS
          RETURN;
       END IF;
 
-
+      /*
       IF TRIM(l_source.rec_state) IN ('2', '3', '5', 'A') THEN
          raise_Technical_Error(
             p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
@@ -1842,7 +1843,8 @@ IS
                       || TRIM(l_source.rec_state)
          );
       END IF;
-
+      */
+      
       create_Request_Impl(
          p_source   => l_source,
 

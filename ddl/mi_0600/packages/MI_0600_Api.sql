@@ -4,11 +4,11 @@ IS
    /*
       Регистрация ZIP-архивов МИ для видов сведений 601/602/603/604/611/612,
       обработка ответов по архивам и учёт даты отправки.
-      Публикацией входящих 602/604/612 для выдачи управляет MI_0600_Inbox_Api.
+      Входящие ZIP 602/604/612 регистрирует MI_0600_Inbox_Api.
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.2} {16.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {17.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -38,8 +38,7 @@ IS
       (MI_0600_DUPLICATE_ARCHIVE).
 
       При ошибке регистрации откатывает свои изменения до точки сохранения.
-      Для входящих архивов MI_0600_Inbox_Api.receive_Archive устанавливает
-      READY_AT после успешной регистрации.
+      Входящий архив становится доступен другим сессиям после COMMIT.
    */
    PROCEDURE create_Request (
       p_inf_id                IN MI_REQ.INF_ID%TYPE,
@@ -59,6 +58,30 @@ IS
       p_message_uuid          IN MI_REQ.MESSAGE_UUID%TYPE,
       p_ctaxreq_id            IN MI_REQ.CTAXREQ_ID%TYPE,
       p_icreate_type          IN MI_0600.ICREATE_TYPE%TYPE
+   );
+
+
+   /*
+      Захватывает один входящий ZIP по порядку создания и ставит TAKEN_AT.
+      Если доступных ZIP нет, все OUT-параметры равны NULL.
+      Вызывающая сторона читает BLOB и завершает обработку в этой транзакции.
+   */
+   PROCEDURE take_Zip (
+      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
+      p_inf_id    OUT MI_REQ.INF_ID%TYPE,
+      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   );
+
+
+   /*
+      Подтверждает успешную обработку взятого ZIP.
+      Повтор возвращает сохранённое время. Для неизвестного или ещё
+      не взятого элемента возвращает NULL. COMMIT выполняет вызывающая сторона.
+   */
+   PROCEDURE complete_Zip (
+      p_itm_id       IN  MI_0600.ITM_ID%TYPE,
+      p_processed_at OUT MI_0600.PROCESSED_AT%TYPE
    );
 
 
@@ -804,6 +827,100 @@ IS
    END create_Request;
 
 
+   PROCEDURE take_Zip (
+      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
+      p_inf_id    OUT MI_REQ.INF_ID%TYPE,
+      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   )
+   IS
+      CURSOR c_incoming IS
+         SELECT i.ITM_ID, r.INF_ID, i.REQ_ID, i.CZIP_NAME
+           FROM MI_0600 i
+           JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
+          WHERE r.INF_ID IN (602, 604, 612)
+            AND i.TAKEN_AT IS NULL
+            AND DBMS_LOB.getlength(i.BZIP_DATA) > 0
+          ORDER BY i.CREATED_AT, i.ITM_ID
+          FOR UPDATE OF i.TAKEN_AT SKIP LOCKED;
+
+      l_zip       c_incoming%ROWTYPE;
+      l_bzip_data MI_0600.BZIP_DATA%TYPE;
+      l_log       MI_Logger_T := g_log;
+   BEGIN
+      l_log.enter_f('take_Zip');
+
+      OPEN c_incoming;
+      LOOP
+         FETCH c_incoming INTO l_zip;
+         EXIT WHEN c_incoming%NOTFOUND;
+
+         -- Строка могла быть обработана другой сессией после открытия курсора.
+         UPDATE MI_0600
+            SET TAKEN_AT = SYSTIMESTAMP
+          WHERE ITM_ID = l_zip.ITM_ID
+            AND TAKEN_AT IS NULL
+         RETURNING BZIP_DATA INTO l_bzip_data;
+
+         IF SQL%ROWCOUNT = 1 THEN
+            p_itm_id    := l_zip.ITM_ID;
+            p_inf_id    := l_zip.INF_ID;
+            p_czip_name := l_zip.CZIP_NAME;
+            p_bzip_data := l_bzip_data;
+            l_log.context(p_inf_id => l_zip.INF_ID, p_req_id => l_zip.REQ_ID, p_itm_id => l_zip.ITM_ID);
+            EXIT;
+         END IF;
+      END LOOP;
+      CLOSE c_incoming;
+
+      l_log.exit_f('take_Zip', CASE WHEN p_itm_id IS NULL THEN 'RET_NO_DATA' ELSE 'RET_OK' END);
+   EXCEPTION
+      WHEN OTHERS THEN
+         IF c_incoming%ISOPEN THEN
+            CLOSE c_incoming;
+         END IF;
+         l_log.log_Exception('take_Zip', SQLCODE, SQLERRM, 'take_zip');
+         RAISE;
+   END take_Zip;
+
+
+   PROCEDURE complete_Zip (
+      p_itm_id       IN  MI_0600.ITM_ID%TYPE,
+      p_processed_at OUT MI_0600.PROCESSED_AT%TYPE
+   )
+   IS
+      l_log MI_Logger_T := g_log;
+   BEGIN
+      l_log.enter_f('complete_Zip', 'itm_id=' || NVL(TO_CHAR(p_itm_id), '<NULL>'));
+      l_log.context(p_itm_id => p_itm_id);
+
+      UPDATE MI_0600
+         SET PROCESSED_AT = SYSTIMESTAMP
+       WHERE ITM_ID = p_itm_id
+         AND TAKEN_AT IS NOT NULL
+         AND PROCESSED_AT IS NULL
+      RETURNING PROCESSED_AT INTO p_processed_at;
+
+      IF SQL%ROWCOUNT = 0 THEN
+         BEGIN
+            SELECT PROCESSED_AT
+              INTO p_processed_at
+              FROM MI_0600
+             WHERE ITM_ID = p_itm_id;
+         EXCEPTION
+            WHEN NO_DATA_FOUND THEN
+               p_processed_at := NULL;
+         END;
+      END IF;
+
+      l_log.exit_f('complete_Zip', CASE WHEN p_processed_at IS NULL THEN 'RET_NO_DATA' ELSE 'RET_OK' END);
+   EXCEPTION
+      WHEN OTHERS THEN
+         l_log.log_Exception('complete_Zip', SQLCODE, SQLERRM, 'complete_zip');
+         RAISE;
+   END complete_Zip;
+
+
    FUNCTION get_Fns_File_Inqueue_Date (
       p_file_name IN MI_0600_F.CZIP_FILE_NAME%TYPE
    )
@@ -1004,10 +1121,12 @@ IS
     */
    FUNCTION get_Sched_Calc( p_day IN DATE )
       RETURN VARCHAR2
+/*
          RESULT_CACHE
       RELIES_ON ( 
-         usr, usr_block_period /* + таблицы, читаемые XXI_User.Get_Account_Status и ODB_Pkg.Is_Action */ 
+         usr, usr_block_period  + таблицы, читаемые XXI_User.Get_Account_Status и ODB_Pkg.Is_Action  
       )
+*/      
    IS
       c_Def_Day_Beg  CONSTANT NUMBER := 10 / 24;   -- 10:00
       c_Def_Day_End  CONSTANT NUMBER := 18 / 24;   -- 18:00
@@ -1245,12 +1364,12 @@ IS
    PROCEDURE reset_Schedule_Cache
    IS
    BEGIN
-   
+      /*   
       DBMS_RESULT_CACHE.INVALIDATE(
          owner => USER,
          NAME  => 'GET_SCHED_CALC'
       );
-
+      */
       g_log.info (
          p_message_text  => 'reset_Schedule_Cache: Кэш расписания сброшен (result cache инвалидирован)'
       );
