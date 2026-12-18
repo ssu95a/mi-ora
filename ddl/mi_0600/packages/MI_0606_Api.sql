@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0606_Api
 IS
 
    /* */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.3} {17.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.4} {18.12.2026} Sulimoff$';
 
    -- Коды результата JDBC boundary.
    RET_FAIL                  CONSTANT PLS_INTEGER := -1;
@@ -64,7 +64,7 @@ IS
          - создаёт MI_REQ со STATUS_NEW;
          - создаёт MI_0600;
          - сохраняет исходное имя в MI_0600_F;
-         - переводит RSD_OUTFILES.REC_STATE из '0' в '2'.
+         - выставляет RSD_OUTFILES.REC_STATE = '2'.
 
       COMMIT процедура не выполняет.
    */
@@ -135,10 +135,9 @@ IS
    /*
       Ответ DOCUMENT_SUBMITTED на SEND_DOCUMENT.
 
-      SUCCESS является промежуточным ACK:
-              request остаётся SENT.
+      SUCCESS является промежуточным ACK и сохраняет текущее состояние запроса.
 
-      ERROR / VALIDATION_ERROR считаются терминальным business outcome:
+      Любой другой непустой код сохраняется как терминальный результат:
               item -> FAIL;
               request -> DONE.
 
@@ -167,12 +166,12 @@ IS
       PROCESSED:
          item -> OK;
          request -> DONE;
-         RSD_OUTFILES.REC_STATE: '2' -> '3'.
+         RSD_OUTFILES.REC_STATE = '3'.
 
-      ERROR_STATE / ERROR_INTERNAL / ERROR_PROCESSED:
+      Остальные непустые значения:
          item -> FAIL;
          request -> DONE;
-         RSD_OUTFILES.REC_STATE: '2' -> 'A'.
+         RSD_OUTFILES.REC_STATE = 'A'.
 
       Поиск по docKey без учёта регистра. Обе записи обновляются в одной
       транзакции. Повтор по message UUID возвращает RET_ALREADY_APPLIED.
@@ -745,7 +744,6 @@ IS
 
       p_req_id         OUT MI_REQ.REQ_ID%TYPE,
       p_itm_id         OUT MI_0600.ITM_ID%TYPE,
-      p_status_cd      OUT MI_REQ.STATUS_CD%TYPE,
       p_current_msg    OUT MI_0600.MESSAGE_UUID%TYPE,
       p_correlation_id OUT MI_REQ.CORRELATION_ID%TYPE
    )
@@ -756,10 +754,8 @@ IS
       g_log.enter_f( 'lock_By_Request', 'p_request_uuid=' || p_request_uuid || ', p_doc_key = ' || p_doc_key );
    
       SELECT REQ_ID,
-             STATUS_CD,
              CORRELATION_ID
         INTO p_req_id,
-             p_status_cd,
              p_correlation_id
         FROM MI_REQ
        WHERE INF_ID = cInfId
@@ -788,7 +784,7 @@ IS
          
       END IF;
 
-      g_log.exit_f( 'lock_By_Request', 'OK: req_Id=' ||p_req_id || ', p_itm_id=' || p_itm_id || ', p_status_cd=' || p_status_cd  );
+      g_log.exit_f( 'lock_By_Request', 'OK: req_Id=' || p_req_id || ', p_itm_id=' || p_itm_id );
       
    END lock_By_Request;
 
@@ -799,7 +795,6 @@ IS
 
       p_req_id         OUT MI_REQ.REQ_ID%TYPE,
       p_itm_id         OUT MI_0600.ITM_ID%TYPE,
-      p_status_cd      OUT MI_REQ.STATUS_CD%TYPE,
       p_current_msg    OUT MI_0600.MESSAGE_UUID%TYPE,
       p_journal_name   OUT MI_0600.CZIP_NAME%TYPE,
       p_correlation_id OUT MI_REQ.CORRELATION_ID%TYPE
@@ -824,10 +819,8 @@ IS
        WHERE r.INF_ID = cInfId
          AND i.EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_doc_key);
 
-      SELECT STATUS_CD,
-             CORRELATION_ID
-        INTO p_status_cd,
-             p_correlation_id
+      SELECT CORRELATION_ID
+        INTO p_correlation_id
         FROM MI_REQ
        WHERE 
              REQ_ID = p_req_id
@@ -844,7 +837,7 @@ IS
          AND EXTERNAL_UUID = MI_Utils.normalyze_Uuid(p_doc_key)
          FOR UPDATE;
 
-      g_log.exit_f( 'lock_By_Doc_Key', 'OK: req_Id=' ||p_req_id || ', p_itm_id=' || p_itm_id || ', p_status_cd=' || p_status_cd  );
+      g_log.exit_f( 'lock_By_Doc_Key', 'OK: req_Id=' || p_req_id || ', p_itm_id=' || p_itm_id );
          
    END lock_By_Doc_Key;
 
@@ -853,7 +846,6 @@ IS
    PROCEDURE apply_Terminal_Result (
       p_req_id        IN MI_REQ.REQ_ID%TYPE,
       p_itm_id        IN MI_0600.ITM_ID%TYPE,
-      p_status_cd     IN MI_REQ.STATUS_CD%TYPE,
       p_current_msg   IN MI_0600.MESSAGE_UUID%TYPE,
 
       p_message_uuid  IN MI_REQ.MESSAGE_UUID%TYPE,
@@ -867,19 +859,11 @@ IS
       p_ret_info      OUT VARCHAR2
    )
    IS
-      l_transition MI_ResultCtx.exec_Result_t;
    BEGIN
 
       -- Уже применённый terminal result.
       IF p_current_msg IS NOT NULL THEN
          
-         IF p_status_cd <> MI_Request_Api.STATUS_DONE THEN
-            raise_Technical_Error (
-               p_code => 'MI_0606_INCONSISTENT_RESULT',
-               p_info => 'Item has terminal MESSAGE_UUID but request is not DONE'
-            );
-         END IF;
-
          IF p_current_msg = MI_Utils.normalyze_Uuid(p_message_uuid) THEN
             p_ret_code := RET_ALREADY_APPLIED;
             p_ret_info := 'Terminal result already applied';
@@ -890,23 +874,6 @@ IS
 
          p_ret_code := RET_OTHER_APPLIED;
          p_ret_info := 'Item result already applied by another message: ' || TRIM(p_current_msg);
-
-         RETURN;
-         
-      END IF;
-
-      IF p_status_cd <> MI_Request_Api.STATUS_SENT THEN
-         
-         IF p_status_cd = MI_Request_Api.STATUS_DONE THEN
-            raise_Technical_Error(
-               p_code => 'MI_0606_INCONSISTENT_RESULT',
-               p_info => 'Request is DONE but item has no terminal MESSAGE_UUID'
-            );
-         
-         END IF;
-
-         p_ret_code := RET_BAD_STATE;
-         p_ret_info := 'Request must be SENT, actual=' || MI_Request_Api.status_Name(p_status_cd);
 
          RETURN;
          
@@ -930,15 +897,27 @@ IS
       END IF;
 
 
-      l_transition := MI_Request_Api.to_Success(p_req_id);
+      -- Request уже заблокирован. Для 606 завершение задаёт terminal MESSAGE_UUID.
+      BEGIN
+         UPDATE MI_REQ
+            SET STATUS_CD = MI_Request_Api.STATUS_DONE
+          WHERE REQ_ID = p_req_id;
+      EXCEPTION
+         WHEN OTHERS THEN
+            MI_ResultCtx.raise_Error(
+               MI_ResultCtx.from_Exception(
+                  p_sqlcode => SQLCODE,
+                  p_sqlerrm => SQLERRM,
+                  p_code    => 'MI_0606_REQUEST_COMPLETE_FAILED',
+                  p_info    => 'Не удалось завершить request после terminal response'
+               )
+            );
+      END;
 
-      IF MI_ResultCtx.is_Failed(l_transition) THEN
-         MI_ResultCtx.raise_Error(
-            MI_ResultCtx.wrap_Exception(
-               p_cause => l_transition,
-               p_code  => 'MI_0606_REQUEST_COMPLETE_FAILED',
-               p_info  => 'Не удалось завершить request после terminal response'
-            )
+      IF SQL%ROWCOUNT <> 1 THEN
+         raise_Technical_Error(
+            p_code => 'MI_0606_REQUEST_COMPLETE_FAILED',
+            p_info => 'MI_REQ terminal status update failed: req_id=' || p_req_id
          );
       END IF;
 
@@ -964,9 +943,7 @@ IS
       p_ret_info       OUT VARCHAR2
    )
    IS
-      l_status          VARCHAR2(30);
-
-      l_status_cd       MI_REQ.STATUS_CD%TYPE;
+      l_status          MI_0600.ERROR_CODE%TYPE;
       l_current_msg     MI_0600.MESSAGE_UUID%TYPE;
       l_correlation_id  MI_REQ.CORRELATION_ID%TYPE;
 
@@ -1026,12 +1003,10 @@ IS
 
       l_status := UPPER(TRIM(p_status));
 
-      IF l_status IS NULL OR l_status NOT IN ( 'SUCCESS', 'ERROR', 'VALIDATION_ERROR' )
-      THEN
+      IF l_status IS NULL THEN
          raise_Technical_Error(
             p_code    => 'MI_0606_UNSUPPORTED_SUBMITTED_STATUS',
-            p_info    => 'Unsupported DOCUMENT_SUBMITTED.status=' || NVL(p_status, '<NULL>'),
-            p_details => 'Ошибочное значение status ' || nvl(p_status,'<null>') || '. Ожидается: SUCCESS, ERROR, VALIDATION_ERROR'
+            p_info    => 'DOCUMENT_SUBMITTED.status must not be NULL'
          );
       END IF;
 
@@ -1045,7 +1020,6 @@ IS
 
             p_req_id       => p_req_id,
             p_itm_id       => p_itm_id,
-            p_status_cd    => l_status_cd,
             p_current_msg  => l_current_msg,
             p_correlation_id 
                            => l_correlation_id
@@ -1071,46 +1045,25 @@ IS
       );
 
       -- SUCCESS является промежуточным ACK.
-      IF l_status = 'SUCCESS' THEN 
-         
-         IF l_status_cd = MI_Request_Api.STATUS_SENT THEN
-
-            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
-
-            p_ret_code := RET_OK;
-            p_ret_info := 'DOCUMENT_SUBMITTED SUCCESS accepted';
-
-            l_log.info( p_message_text => p_ret_info, p_action_code  => 'submitted' );
-
-            RETURN;
-            
-         END IF;
-
-         IF l_status_cd = MI_Request_Api.STATUS_DONE THEN
-
-            MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
-
-            p_ret_code := RET_ALREADY_APPLIED;
-            p_ret_info := 'Request already completed';
-
-            RETURN;
-            
-         END IF;
-
+      IF l_status = 'SUCCESS' THEN
          MI_Transaction.rollback_Savepoint(l_savepoint, l_log);
 
-         p_ret_code := RET_BAD_STATE;
-         p_ret_info := 'Request must be SENT for DOCUMENT_SUBMITTED SUCCESS, actual=' || MI_Request_Api.status_Name(l_status_cd);
+         IF l_current_msg IS NOT NULL THEN
+            p_ret_code := RET_ALREADY_APPLIED;
+            p_ret_info := 'Request already completed';
+         ELSE
+            p_ret_code := RET_OK;
+            p_ret_info := 'DOCUMENT_SUBMITTED SUCCESS accepted';
+            l_log.info(p_message_text => p_ret_info, p_action_code => 'submitted');
+         END IF;
 
          RETURN;
-         
       END IF;
 
-      -- ERROR / VALIDATION_ERROR: текущий provisional terminal contract.
+      -- Остальные коды передаём в журнал как полученный терминальный результат.
       apply_Terminal_Result (
          p_req_id        => p_req_id,
          p_itm_id        => p_itm_id,
-         p_status_cd     => l_status_cd,
          p_current_msg   => l_current_msg,
 
          p_message_uuid  => p_message_uuid,
@@ -1172,9 +1125,7 @@ IS
       p_ret_info       OUT VARCHAR2
    )
    IS
-      l_state           VARCHAR2(30);
-
-      l_status_cd       MI_REQ.STATUS_CD%TYPE;
+      l_state           MI_0600.ERROR_CODE%TYPE;
       l_current_msg     MI_0600.MESSAGE_UUID%TYPE;
       l_journal_name    MI_0600.CZIP_NAME%TYPE;
       l_correlation_id  MI_REQ.CORRELATION_ID%TYPE;
@@ -1230,11 +1181,10 @@ IS
 
       l_state := UPPER( TRIM(p_state) );
 
-      IF l_state IS NULL OR l_state NOT IN ( 'PROCESSED', 'ERROR_STATE', 'ERROR_INTERNAL', 'ERROR_PROCESSED' )
-      THEN
+      IF l_state IS NULL THEN
          raise_Technical_Error (
             p_code => 'MI_0606_UNSUPPORTED_DOCUMENT_STATE',
-            p_info => 'Unsupported DOCUMENT_STATUS.state=' || NVL(l_state, '<NULL>')
+            p_info => 'DOCUMENT_STATUS.state must not be NULL'
          );
       END IF;
 
@@ -1248,7 +1198,6 @@ IS
             p_req_id        => p_req_id,
             p_itm_id        => p_itm_id,
             
-            p_status_cd     => l_status_cd,
             p_current_msg   => l_current_msg,
             p_journal_name  => l_journal_name,
             p_correlation_id=> l_correlation_id
@@ -1285,7 +1234,6 @@ IS
       apply_Terminal_Result (
          p_req_id        => p_req_id,
          p_itm_id        => p_itm_id,
-         p_status_cd     => l_status_cd,
          p_current_msg   => l_current_msg,
 
          p_message_uuid  => p_message_uuid,
@@ -1323,7 +1271,6 @@ IS
       UPDATE RSD_OUTFILES
          SET REC_STATE = l_rec_state
        WHERE ID = l_outfile_id
-         -- AND REC_STATE = '2'
          AND MI_Utils.normalyze_Uuid(DOCKEY) = MI_Utils.normalyze_Uuid(p_doc_key);
 
       IF SQL%ROWCOUNT <> 1 THEN
@@ -1333,7 +1280,7 @@ IS
             p_info => 'DOCUMENT_STATUS could not update RSD_OUTFILES'
                       || '; outfile_id=' || l_outfile_id
                       || '; docKey='     || MI_Utils.normalyze_Uuid(p_doc_key)
-                      || '; expected_state=2; target_state=' || l_rec_state
+                      || '; target_state=' || l_rec_state
          );
          
       END IF;
@@ -1380,7 +1327,6 @@ IS
       p_ret_info       OUT VARCHAR2
    )
    IS
-      l_status_cd       MI_REQ.STATUS_CD%TYPE;
       l_current_msg     MI_0600.MESSAGE_UUID%TYPE;
       l_correlation_id  MI_REQ.CORRELATION_ID%TYPE;
 
@@ -1450,7 +1396,6 @@ IS
 
             p_req_id       => p_req_id,
             p_itm_id       => p_itm_id,
-            p_status_cd    => l_status_cd,
             p_current_msg  => l_current_msg,
             p_correlation_id => l_correlation_id
          );
@@ -1476,7 +1421,6 @@ IS
       apply_Terminal_Result(
          p_req_id        => p_req_id,
          p_itm_id        => p_itm_id,
-         p_status_cd     => l_status_cd,
          p_current_msg   => l_current_msg,
 
          p_message_uuid  => p_message_uuid,
@@ -1565,11 +1509,10 @@ IS
          );
       END IF;
 
-      IF p_source.rec_state IS NULL /*OR TRIM(p_source.rec_state) <> '0'*/
-      THEN
+      IF p_source.rec_state IS NULL THEN
 
          p_ret_code := RET_BAD_STATE;
-         p_ret_info := 'RSD_OUTFILES has invalid REC_STATE=' || NVL(TRIM(p_source.rec_state), '<NULL>') || ', expected 0; id=' || p_source.id;
+         p_ret_info := 'RSD_OUTFILES.REC_STATE is NULL; id=' || p_source.id;
 
          RETURN;
          
@@ -1693,7 +1636,6 @@ IS
       UPDATE RSD_OUTFILES
          SET REC_STATE = '2'
        WHERE ID = p_source.id;
-         -- AND REC_STATE = '0';
 
 
       IF SQL%ROWCOUNT <> 1 THEN
@@ -1789,31 +1731,13 @@ IS
       END;
 
 
-      -- Исходная строка блокируется перед классификацией повтора. Это предотвращает
-      -- случайное принятие строки с REC_STATE=0 и существующим журналом
-      -- в качестве обычного повтора.
+      -- Блокировка исходной строки сериализует регистрацию одного OUTFILE_ID.
       IF find_Existing_Source (
             p_outfile_id => p_outfile_id,
             p_req_id     => l_existing_req,
             p_itm_id     => l_existing_itm
          )
       THEN
-         IF l_source.rec_state IS NULL /*OR TRIM(l_source.rec_state) NOT IN ('2', '3', '5', 'A') */
-         THEN
-            raise_Technical_Error(
-               p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
-               p_info => 'MI journal exists for source with invalid REC_STATE'
-                         || '; outfile_id='
-                         || p_outfile_id
-                         || '; rec_state='
-                         || NVL(TRIM(l_source.rec_state), '<NULL>')
-                         || '; req_id='
-                         || l_existing_req
-                         || '; itm_id='
-                         || l_existing_itm
-            );
-         END IF;
-
          MI_Transaction.rollback_Savepoint(l_savepoint_name, g_log);
 
          p_req_id   := l_existing_req;
@@ -1832,19 +1756,6 @@ IS
          RETURN;
       END IF;
 
-      /*
-      IF TRIM(l_source.rec_state) IN ('2', '3', '5', 'A') THEN
-         raise_Technical_Error(
-            p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
-            p_info => 'Captured/completed source has no MI journal'
-                      || '; outfile_id='
-                      || p_outfile_id
-                      || '; rec_state='
-                      || TRIM(l_source.rec_state)
-         );
-      END IF;
-      */
-      
       create_Request_Impl(
          p_source   => l_source,
 
@@ -1968,17 +1879,6 @@ IS
          );
 
 
-      /*
-         Scan limit не должен быть меньше количества документов,
-         которое разрешено capture.
-      */
-      IF l_scan_max < l_max_count THEN
-         raise_Technical_Error (
-            p_code => 'MI_0606_INVALID_CAPTURE_PROPERTY',
-            p_info => 'CAPTURE_SCAN_MAX=' || l_scan_max || ' must be >= CAPTURE_MAX_FILES=' || l_max_count
-         );
-      END IF;
-
       l_log.trace(
          p_message_text => 'capture_Pending: max_count=' || l_max_count || ', scan_max=' || l_scan_max,
          p_action_code  => 'capture_settings'
@@ -2005,17 +1905,15 @@ IS
 
          l_scanned_count := l_scanned_count + 1;
 
-         -- REC_STATE=0 + existing MI journal является нарушением атомарности. Не лечим данные молча.
+         -- Уже зарегистрированный OUTFILE_ID не создаёт второй журнал.
          IF find_Existing_Source (
                p_outfile_id => l_source.id,
                p_req_id     => l_existing_req_id,
                p_itm_id     => l_existing_itm_id
             )
          THEN
-            raise_Technical_Error(
-               p_code => 'MI_0606_SOURCE_JOURNAL_INCONSISTENT',
-               p_info => 'RSD_OUTFILES remains pending but MI journal exists' || '; outfile_id=' || l_source.id 
-                         || '; req_id=' || l_existing_req_id || '; itm_id=' || l_existing_itm_id );
+            p_skipped_count := p_skipped_count + 1;
+            CONTINUE;
          END IF;
 
          l_req_id       := NULL;

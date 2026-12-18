@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {17.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {18.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -140,8 +140,8 @@ IS
 
 
    /*
-      Триггер T_AU_MI_REQ__0600_SENT вызывает процедуру при переходе запроса
-      в SENT (2 → 3). Процедура ставит DSEND_STAMP, если метка ещё пуста.
+      Триггер T_AU_MI_REQ__0600_SENT вызывает процедуру при установке SENT.
+      Процедура ставит DSEND_STAMP, если метка ещё пуста.
    */
    PROCEDURE on_Request_Sent (
       p_req_id IN MI_REQ.REQ_ID%TYPE
@@ -192,17 +192,6 @@ IS
    BEGIN
       RETURN VERSION;
    END get_Version;
-
-
-   /* Проверяет, поддерживает ли пакет указанный вид сведений. */
-   FUNCTION is_Supported_Inf (
-      p_inf_id IN MI_REQ.INF_ID%TYPE
-   )
-      RETURN BOOLEAN
-   IS
-   BEGIN
-      RETURN p_inf_id IN (601, 602, 603, 604, 611, 612);
-   END is_Supported_Inf;
 
 
    /* Выделяет входящие виды 602/604/612 для поиска повтора доставки. */
@@ -466,10 +455,10 @@ IS
       l_czip_name := TRIM(p_czip_name);
       l_log.enter_f( p_function_name => 'create_Request', p_message_text  => 'inf_id=' || p_inf_id || ', zip=' || l_czip_name );
 
-      IF p_inf_id IS NULL OR NOT is_Supported_Inf(p_inf_id) THEN
+      IF p_inf_id IS NULL THEN
          RETURN failure_Result(
             p_code => 'MI_0600_INVALID_INF_ID',
-            p_info => 'Unsupported inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>') || '; expected 601, 602, 603, 604, 611 or 612'
+            p_info => 'p_inf_id must not be NULL'
          );
       END IF;
 
@@ -512,27 +501,11 @@ IS
 
       l_delivery_uuid := COALESCE(l_original_req_uuid, l_message_uuid);
 
-      IF p_icreate_type IS NULL OR p_icreate_type NOT IN (0, 1) THEN
+      IF p_icreate_type IS NULL THEN
          RETURN
             failure_Result(
                p_code => 'MI_0600_INVALID_CREATE_TYPE',
-               p_info => 'p_icreate_type must be 0 or 1'
-            );
-      END IF;
-
-      IF p_izip_size < 0 THEN
-         RETURN
-            failure_Result(
-               p_code => 'MI_0600_INVALID_ZIP_SIZE',
-               p_info => 'p_izip_size must not be negative'
-            );
-      END IF;
-
-      IF p_izip_files_count < 0 THEN
-         RETURN
-            failure_Result(
-               p_code => 'MI_0600_INVALID_FILES_COUNT',
-               p_info => 'p_izip_files_count must not be negative'
+               p_info => 'p_icreate_type must not be NULL'
             );
       END IF;
 

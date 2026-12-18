@@ -3,11 +3,10 @@ CREATE OR REPLACE TRIGGER T_AU_MI_REQ__0600_SENT
    ON MI_REQ
    FOR EACH ROW
    WHEN (
-      OLD.STATUS_CD = 2
-      AND NEW.STATUS_CD = 3
+      NEW.STATUS_CD = 3
    )
 BEGIN
--- $Id: {1.1.0} {14.12.2026} Sulimoff$   
+-- $Id: {1.1.1} {18.12.2026} Sulimoff$
    MI_0600_Api.on_Request_Sent(:NEW.REQ_ID);
 END;
 /

@@ -235,6 +235,12 @@ BEGIN
    ---------------------------------------------------------------------------
    DBMS_OUTPUT.put_line('3. BUSY -> SENT stamps MI_0600');
 
+   SAVEPOINT before_direct_sent;
+   UPDATE MI_REQ SET STATUS_CD = MI_Request_Api.STATUS_SENT WHERE REQ_ID = l_req_id;
+   SELECT DSEND_STAMP INTO l_dsend_stamp FROM MI_0600 WHERE ITM_ID = l_itm_id;
+   assert_True(l_dsend_stamp IS NOT NULL, 'NEW -> SENT did not set DSEND_STAMP');
+   ROLLBACK TO before_direct_sent;
+
    l_transition := MI_Request_Api.take_For_Proc(l_req_id);
    assert_Success(l_transition, 'take_For_Proc failed');
 

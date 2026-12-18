@@ -76,6 +76,8 @@ DECLARE
       l_fixture_req_id MI_REQ.REQ_ID%TYPE;
       l_fixture_itm_id MI_0600.ITM_ID%TYPE;
       l_request_uuid   MI_REQ.EXTERNAL_UUID%TYPE;
+      l_status_cd      MI_REQ.STATUS_CD%TYPE;
+      l_error_code     MI_0600.ERROR_CODE%TYPE;
       l_message_uuid   MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
       l_mixed_doc_key  MI_0600.EXTERNAL_UUID%TYPE :=
          'AbCdEf' || SUBSTR(MI_Utils.uuid_V7, 7);
@@ -96,12 +98,6 @@ DECLARE
          0, 1, 1
       )
       RETURNING ITM_ID INTO l_fixture_itm_id;
-
-      l_result := MI_Request_Api.take_For_Proc(l_fixture_req_id);
-      assert_True(MI_ResultCtx.is_Success(l_result), 'cannot take 606 fixture: ' || l_result.result_code);
-
-      l_result := MI_Request_Api.to_Sent(l_fixture_req_id);
-      assert_True(MI_ResultCtx.is_Success(l_result), 'cannot mark 606 fixture SENT: ' || l_result.result_code);
 
       BEGIN
          MI_0606_Api.apply_Document_Submitted(
@@ -138,6 +134,24 @@ DECLARE
          l_ret_code = MI_0606_Api.RET_OK AND l_req_id = l_fixture_req_id AND l_itm_id = l_fixture_itm_id,
          'DOCUMENT_SUBMITTED did not accept mixed-case docKey: ' || l_ret_info
       );
+      SELECT STATUS_CD INTO l_status_cd FROM MI_REQ WHERE REQ_ID = l_fixture_req_id;
+      assert_True(l_status_cd = MI_Request_Api.STATUS_NEW, 'ACK changed request status');
+
+      MI_0606_Api.apply_Document_Submitted(
+         p_request_uuid  => l_request_uuid,
+         p_message_uuid  => l_message_uuid,
+         p_doc_key       => l_mixed_doc_key,
+         p_status        => 'TEST_EXTERNAL_CODE',
+         p_response_time => SYSTIMESTAMP,
+         p_req_id        => l_req_id,
+         p_itm_id        => l_itm_id,
+         p_ret_code      => l_ret_code,
+         p_ret_info      => l_ret_info
+      );
+      SELECT STATUS_CD INTO l_status_cd FROM MI_REQ WHERE REQ_ID = l_fixture_req_id;
+      SELECT ERROR_CODE INTO l_error_code FROM MI_0600 WHERE ITM_ID = l_fixture_itm_id;
+      assert_True(l_ret_code = MI_0606_Api.RET_OK AND l_status_cd = MI_Request_Api.STATUS_DONE
+                  AND l_error_code = 'TEST_EXTERNAL_CODE', 'custom DOCUMENT_SUBMITTED code was not stored: ' || l_ret_info);
 
       ROLLBACK TO mi_0606_doc_key_smoke;
    EXCEPTION
@@ -340,11 +354,8 @@ BEGIN
    DBMS_OUTPUT.put_line('   OK');
 
    ---------------------------------------------------------------------------
-   DBMS_OUTPUT.put_line('8. send_Document rejects invalid OUTFILE_ID');
+   DBMS_OUTPUT.put_line('8. send_Document rejects NULL OUTFILE_ID before calling the bus');
    assert_Invalid_Outfile_Id(NULL);
-   assert_Invalid_Outfile_Id(0);
-   assert_Invalid_Outfile_Id(-1);
-   assert_Invalid_Outfile_Id(1.5);
    DBMS_OUTPUT.put_line('   OK');
 
    ---------------------------------------------------------------------------

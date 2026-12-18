@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0607_Api
 IS
 
    /* MI-edo. DOCUMENT_RECEIVED видов сведений 607 и 608 */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.2} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.8.3} {18.12.2026} Sulimoff$';
 
    RET_FAIL               CONSTANT PLS_INTEGER := -1;
    RET_OK                 CONSTANT PLS_INTEGER :=  0;
@@ -123,7 +123,11 @@ IS
          Нормализованный requestId входящего документа входит в технический ключ.
          Исходное имя документа хранится в MI_0600_F.
       */
-      RETURN CASE p_inf_id WHEN cInf608 THEN 'MI_0608_' ELSE 'MI_0607_' END || p_original_req_uuid;
+      RETURN CASE p_inf_id
+                WHEN cInf607 THEN 'MI_0607_'
+                WHEN cInf608 THEN 'MI_0608_'
+                ELSE 'MI_DOC_' || TO_CHAR(p_inf_id, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''') || '_'
+             END || p_original_req_uuid;
    END journal_Name;
 
 
@@ -182,7 +186,6 @@ IS
       p_outfile_id       OUT RSD_OUTFILES.ID%TYPE
    )
    IS
-      l_doc_type            RSD_BASES.FILE_TYPE%TYPE;
       l_file_name           RSD_BASES.FILE_NAME%TYPE;
       l_journal_name        MI_0600.CZIP_NAME%TYPE;
       l_file_size           MI_0600.IZIP_SIZE%TYPE;
@@ -257,35 +260,18 @@ IS
          p_location        IN VARCHAR2
       )
       IS
-         l_existing_base_id  RSD_BASES.ID%TYPE;
-         l_result_error_code MI_0600.ERROR_CODE%TYPE := p_error_code;
          l_diagnostics       VARCHAR2(32767) := 'layer=' || p_error_layer || '; location=' || p_location || '; ';
-         l_result_prefix     VARCHAR2(32767);
          l_result_info       VARCHAR2(32767);
       BEGIN
          
          MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log );
 
-         IF p_ret_code_value = RET_CREATE_BASE_FAILED AND l_base_id = 0 THEN
-            -- Проверяем запись, которая осталась после отката работы CreateBase.
-            SELECT MIN(b.ID)
-              INTO l_existing_base_id
-              FROM RSD_BASES b
-             WHERE b.FILE_NAME = l_file_name;
-
-            IF l_existing_base_id IS NOT NULL THEN
-               l_result_error_code := 'RSD_FILE_NAME_DUPLICATE';
-               l_result_prefix := l_result_error_code || ': file_name=' || l_file_name || ', existing_base_id=' || TO_CHAR(l_existing_base_id) || '; ';
-            END IF;
-
-         END IF;
-
-         l_result_info := l_result_prefix || l_diagnostics || p_info;
+         l_result_info := l_diagnostics || p_info;
 
          set_Item_Result (
             p_itm_id     => l_itm_id,
             p_ires_code  => MI_Item_Result_Api.RESPONSE_FAIL,
-            p_error_code => l_result_error_code,
+            p_error_code => p_error_code,
             p_info       => TO_CLOB(l_result_info)
          );
 
@@ -300,12 +286,12 @@ IS
          l_log.warn (
             p_message_text => p_log_message,
             p_action_code  => p_action_code,
-            p_details_text => TO_CLOB(SUBSTR(l_diagnostics || l_result_prefix || p_info, 1, 4000))
+            p_details_text => TO_CLOB(SUBSTR(l_result_info, 1, 4000))
          );
 
          l_log.exit_f(
             p_function_name => 'process_Document_Received',
-            p_message_text  => l_result_error_code
+            p_message_text  => p_error_code
          );
          
       END return_Business_Failure;
@@ -338,18 +324,15 @@ IS
       p_ret_code     := RET_FAIL;
       p_ret_info     := NULL;
 
-      IF p_inf_id IS NULL OR p_inf_id NOT IN ( cInf607, cInf608 ) THEN
-         p_ret_info := 'MI_0607_INVALID_INF_ID: допустимы только 607 или 608 ВС. p_inf_Id = ' || nvl(to_char(p_inf_id), '<NULL>');
-
+      IF p_inf_id IS NULL THEN
+         p_ret_info := 'MI_0607_INVALID_INF_ID: p_inf_id must not be NULL';
          RETURN;
-
       END IF;
 
       l_message_uuid      := MI_Utils.normalyze_Uuid(p_message_uuid);
       l_original_req_uuid := MI_Utils.normalyze_Uuid(p_original_req_uuid);
       l_input_correlation := MI_Utils.normalyze_Uuid(p_correlation_id);
       l_task_id           := TRIM(p_task_id);
-      -- l_doc_type          := UPPER(TRIM(p_doc_type));
       l_file_name         := TRIM(p_file_name);
 
       l_log.context (
@@ -390,15 +373,6 @@ IS
          );
       END IF;
 
-      /*
-      IF l_doc_type IS NULL OR l_doc_type NOT IN ('UNO', 'UPO') THEN
-         raise_Technical_Error(
-            p_code => 'MI_0607_INVALID_DOC_TYPE',
-            p_info => 'Unsupported DOCUMENT_RECEIVED.docType=' || NVL(l_doc_type, '<NULL>') || '; expected UNO or UPO'
-         );
-      END IF;
-      */
-      
       IF p_doc_date IS NULL THEN
          raise_Technical_Error(
             p_code => 'MI_0607_DOC_DATE_REQUIRED',
@@ -563,7 +537,7 @@ IS
          );
 
       -- CreateBase business failure.
-      IF l_base_id IS NULL OR l_base_id <= 0 THEN
+      IF l_base_id IS NULL THEN
          
          return_Business_Failure (
             p_ret_code_value => RET_CREATE_BASE_FAILED,
@@ -579,29 +553,7 @@ IS
          
       END IF;
 
-      -- 4. Payload docType must match the type detected from JSON content.
-      /*
-      l_file_type := UPPER(TRIM(l_file_type));
-      
-      IF l_file_type IS NULL OR l_file_type <> l_doc_type
-      THEN
-
-         return_Business_Failure (
-            p_ret_code_value => RET_DOC_TYPE_MISMATCH,
-            p_error_code     => 'DOC_TYPE_MISMATCH',
-            p_info           => 'DOCUMENT_RECEIVED docType=' || l_doc_type || ', detected fileType=' || NVL(l_file_type, '<NULL>'),
-            p_log_message    => 'DOCUMENT_RECEIVED docType mismatch',
-            p_action_code    => 'doc_type_mismatch',
-            p_error_layer    => 'XXL',
-            p_location       => 'MI_0607_Api.process_Document_Received.validate_doc_type'
-         );
-
-         RETURN;
-         
-      END IF;
-      */
-      
-      -- 5. CreateBase не сохраняет метаданные транспорта. req_Id/itm_Id
+      -- 4. CreateBase не сохраняет метаданные транспорта.
       UPDATE RSD_BASES
          SET TASKID  = l_task_id,
              DOCDATE = p_doc_date
@@ -612,12 +564,13 @@ IS
          
          raise_Technical_Error (
             p_code => 'MI_0607_BASE_NOT_UPDATED',
-            p_info => 'RSD_BASES metadata update failed: id=' || l_base_id || ', rows=' || SQL%ROWCOUNT 
+            p_info => 'RSD_BASES metadata update failed: id=' || l_base_id || ', rows=' || SQL%ROWCOUNT,
+            p_details => TO_CLOB(l_err)
          );
          
       END IF;
 
-      -- 6. Разбор входящего документа исполнительным модулем.
+      -- 5. Разбор входящего документа исполнительным модулем.
       l_err          := NULL;
       l_parse_result := NULL;
 
@@ -664,7 +617,7 @@ IS
          
       END IF;
 
-      -- 7. Успешная работа бизнес модуля
+      -- 6. Запись результата исполнительного модуля.
       set_Item_Result (
          p_itm_id     => l_itm_id,
          p_ires_code  => MI_Item_Result_Api.RESPONSE_OK,

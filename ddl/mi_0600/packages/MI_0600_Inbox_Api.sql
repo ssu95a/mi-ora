@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_0600_Inbox_Api
 AUTHID DEFINER
 IS
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {16.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.1} {18.12.2026} Sulimoff$';
 
    /*
       Регистрирует ZIP для 602/604/612 в транзакции вызывающей стороны.
@@ -59,32 +59,28 @@ IS
    BEGIN
       l_log.context(p_inf_id => p_inf_id);
 
-      IF p_inf_id IS NULL OR p_inf_id NOT IN (602, 604, 612) THEN
-         MI_ResultCtx.raise_Error('MI_0600_INVALID_INCOMING_INF_ID', 'Expected INF_ID 602, 604 or 612');
+      IF p_inf_id IS NULL THEN
+         MI_ResultCtx.raise_Error('MI_0600_INVALID_INCOMING_INF_ID', 'p_inf_id must not be NULL');
       END IF;
 
       IF COALESCE(MI_Utils.normalyze_Uuid(p_original_req_uuid), MI_Utils.normalyze_Uuid(p_message_uuid)) IS NULL THEN
          MI_ResultCtx.raise_Error('MI_0600_DELIVERY_UUID_REQUIRED', 'Delivery UUID is required');
       END IF;
 
-      IF p_bzip_data IS NULL OR p_izip_size IS NULL OR p_izip_size <= 0
-         OR DBMS_LOB.getlength(p_bzip_data) <> p_izip_size
-      THEN
-         MI_ResultCtx.raise_Error('MI_0600_INVALID_ZIP_SIZE', 'ZIP size must match the BLOB length');
+      IF p_bzip_data IS NULL OR DBMS_LOB.getlength(p_bzip_data) = 0 OR p_izip_size IS NULL THEN
+         MI_ResultCtx.raise_Error('MI_0600_INVALID_ZIP_SIZE', 'ZIP bytes and size are required');
+      END IF;
+
+      IF p_izip_files_count IS NULL THEN
+         MI_ResultCtx.raise_Error('MI_0600_INVALID_FILE_LIST', 'ZIP entry count must not be NULL');
       END IF;
 
       BEGIN
          l_name_count := p_file_names.COUNT;
       EXCEPTION
          WHEN COLLECTION_IS_NULL THEN
-            l_name_count := 0;
+            MI_ResultCtx.raise_Error('MI_0600_INVALID_FILE_LIST', 'File name list must not be NULL');
       END;
-
-      IF l_name_count = 0 OR p_izip_files_count IS NULL
-         OR p_izip_files_count < l_name_count OR p_izip_files_count <> TRUNC(p_izip_files_count)
-      THEN
-         MI_ResultCtx.raise_Error('MI_0600_INVALID_FILE_LIST', 'ZIP entry count and file names are inconsistent');
-      END IF;
 
       FOR i IN 1 .. l_name_count LOOP
          IF TRIM(p_file_names(i)) IS NULL THEN

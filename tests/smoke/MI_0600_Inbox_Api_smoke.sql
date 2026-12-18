@@ -25,6 +25,7 @@ DECLARE
    l_outgoing   MI_0600.ITM_ID%TYPE;
    l_message_only MI_0600.ITM_ID%TYPE;
    l_repeated   MI_0600.ITM_ID%TYPE;
+   l_zip_size   MI_0600.IZIP_SIZE%TYPE;
    l_stored     BLOB;
    l_original_request_uuid MI_REQ.ORIGINAL_REQ_UUID%TYPE := MI_Utils.uuid_V7;
    l_message_uuid MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
@@ -59,7 +60,8 @@ DECLARE
       p_message_uuid IN MI_REQ.MESSAGE_UUID%TYPE DEFAULT MI_Utils.uuid_V7,
       p_entry_count IN NUMBER DEFAULT 2,
       p_file_names IN SYS.ODCIVARCHAR2LIST DEFAULT SYS.ODCIVARCHAR2LIST('doc.xml'),
-      p_expected_code IN NUMBER DEFAULT MI_0600_Api.RET_OK
+      p_expected_code IN NUMBER DEFAULT MI_0600_Api.RET_OK,
+      p_declared_size IN NUMBER DEFAULT NULL
    )
       RETURN MI_0600.ITM_ID%TYPE
    IS
@@ -71,7 +73,7 @@ DECLARE
          p_inf_id            => 602,
          p_czip_name         => p_zip_name,
          p_bzip_data         => p_zip,
-         p_izip_size         => DBMS_LOB.getlength(p_zip),
+         p_izip_size         => COALESCE(p_declared_size, DBMS_LOB.getlength(p_zip)),
          p_izip_files_count  => p_entry_count,
          p_file_names        => p_file_names,
          p_original_req_uuid => p_original_req_uuid,
@@ -167,6 +169,13 @@ BEGIN
    assert_True(l_taken_after IS NULL AND l_processed_after IS NULL, 'rollback left processing timestamps');
    MI_0600_Api.take_Zip(l_taken_id, l_taken_inf, l_taken_name, l_received);
    assert_True(l_taken_id = l_incoming, 'take_Zip did not return the archive after rollback');
+
+   l_repeated := receive_Archive(l_zip, p_entry_count => 1, p_declared_size => 1,
+                                p_file_names => SYS.ODCIVARCHAR2LIST('doc.xml', 'meta.xml'));
+   SELECT IZIP_SIZE INTO l_zip_size FROM MI_0600 WHERE ITM_ID = l_repeated;
+   SELECT COUNT(*) INTO l_names_count FROM MI_0600_F WHERE ITM_ID = l_repeated;
+   assert_True(l_zip_size = 1 AND l_saved_count = 1 AND l_names_count = 2,
+               'receive_Archive did not persist declared metadata');
 
    ROLLBACK TO before_inbox_smoke;
    DBMS_LOB.freetemporary(l_zip);
