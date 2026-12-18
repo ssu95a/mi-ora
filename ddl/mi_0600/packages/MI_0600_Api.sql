@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {16.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {17.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -1121,10 +1121,12 @@ IS
     */
    FUNCTION get_Sched_Calc( p_day IN DATE )
       RETURN VARCHAR2
+/*
          RESULT_CACHE
       RELIES_ON ( 
-         usr, usr_block_period /* + таблицы, читаемые XXI_User.Get_Account_Status и ODB_Pkg.Is_Action */ 
+         usr, usr_block_period  + таблицы, читаемые XXI_User.Get_Account_Status и ODB_Pkg.Is_Action  
       )
+*/      
    IS
       c_Def_Day_Beg  CONSTANT NUMBER := 10 / 24;   -- 10:00
       c_Def_Day_End  CONSTANT NUMBER := 18 / 24;   -- 18:00
@@ -1362,12 +1364,12 @@ IS
    PROCEDURE reset_Schedule_Cache
    IS
    BEGIN
-   
+      /*   
       DBMS_RESULT_CACHE.INVALIDATE(
          owner => USER,
          NAME  => 'GET_SCHED_CALC'
       );
-
+      */
       g_log.info (
          p_message_text  => 'reset_Schedule_Cache: Кэш расписания сброшен (result cache инвалидирован)'
       );
