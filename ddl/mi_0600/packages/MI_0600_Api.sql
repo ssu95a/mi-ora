@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {18.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.4} {19.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -18,15 +18,16 @@ IS
 
    ERR_DUPLICATE_ARCHIVE CONSTANT PLS_INTEGER := -20022;
 
-   /* Возвращает версию установленного пакета из константы VERSION. */
+   /* Версия */
    FUNCTION get_Version
       RETURN VARCHAR2;
 
 
    /*
       Регистрирует запрос MI_REQ в статусе NEW, исходный ZIP в MI_0600
-      и переданный список имён в MI_0600_F. Размер и число файлов берёт
-      из параметров. При NULL размер берёт из длины BLOB, а число файлов —
+      и переданный список имён в MI_0600_F. 
+      Размер и число файлов берёт из параметров. 
+      При NULL размер берёт из длины BLOB, а число файлов —
       из размера переданной коллекции, если она задана.
       Содержимое ZIP разбирает вызывающая сторона.
 
@@ -63,6 +64,7 @@ IS
 
    /*
       Захватывает один входящий ZIP по порядку создания и ставит TAKEN_AT.
+      
       Если доступных ZIP нет, все OUT-параметры равны NULL.
       Вызывающая сторона читает BLOB и завершает обработку в этой транзакции.
    */
@@ -76,8 +78,10 @@ IS
 
    /*
       Подтверждает успешную обработку взятого ZIP.
-      Повтор возвращает сохранённое время. Для неизвестного или ещё
-      не взятого элемента возвращает NULL. COMMIT выполняет вызывающая сторона.
+      
+      Повтор возвращает сохранённое время. 
+      Для неизвестного или ещё не взятого элемента возвращает NULL. 
+      COMMIT выполняет вызывающая сторона.
    */
    PROCEDURE complete_Zip (
       p_itm_id       IN  MI_0600.ITM_ID%TYPE,
@@ -181,7 +185,8 @@ IS
    cSchedule_Cache_Ns  CONSTANT MI_CACHE.CACHE_NS%TYPE := 'MI_0600.SCHEDULE';
    cSchedule_Lock_Ns   CONSTANT MI_CACHE.CACHE_NS%TYPE := 'MI_0600.SCHEDULE.LOCK';
    cSchedule_Lock_Key  CONSTANT MI_CACHE.CACHE_KEY%TYPE := 'REFRESH';
-   cSchedule_Time_Mask CONSTANT VARCHAR2(7) := 'HH24:MI';
+   cTime_Mask          CONSTANT VARCHAR2(7) := 'HH24:MI';
+   cDate_Mask          CONSTANT VARCHAR2(7) := 'YYYY-MM-DD';
 
    /* Глобальный логгер */
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
@@ -1123,8 +1128,12 @@ IS
          RETURN '{"use":1,"workday":0,"beg":null,"end":null}';
       END IF;
 
-      -- Доступные сотрудники: OPEN, не уволен, нет блокировки НА ЭТУ ДАТУ,
-      -- есть права на АРМ. Окна - только дневные (дробь суток).
+      -- Доступные сотрудники: 
+      --   OPEN, 
+      --   не уволен, 
+      --   нет блокировки НА ЭТУ ДАТУ,
+      --   есть права на АРМ. 
+      -- Окна - только дневные (дробь суток).
       WITH duty_staff AS (
         SELECT NVL( CAST(usr.tWRTstart AS DATE) - TRUNC(CAST(usr.tWRTstart AS DATE)),
                     c_Def_Day_Beg ) AS beg_frac,
@@ -1151,32 +1160,45 @@ IS
          RETURN '{"use":1,"workday":1,"beg":null,"end":null}';
       END IF;
 
-      RETURN '{"use":1,"workday":1,"beg":"' || TO_CHAR(p_day + l_min_frac, cSchedule_Time_Mask)
-         || '","end":"' || TO_CHAR(p_day + l_max_frac, cSchedule_Time_Mask) || '"}';
+      RETURN '{"use":1,"workday":1,"beg":"' || TO_CHAR(p_day + l_min_frac, cTime_Mask)
+         || '","end":"' || TO_CHAR(p_day + l_max_frac, cTime_Mask) || '"}';
 
    END get_Sched_Calc;
 
 
-   /* Сериализует публикацию дневного расчёта и явный сброс. */
-   PROCEDURE lock_Schedule_Cache
+   /* Блокировка для write-операций над кэшем расписания. */
+   PROCEDURE lock_Schedule_Cache(
+      p_textDateOn IN VARCHAR2
+   )
    IS
       l_key MI_CACHE.CACHE_KEY%TYPE;
    BEGIN
+   
+      Mi_Cache_Api.lock_Global_Key( cSchedule_Cache_Ns, p_textDateOn );
+   
+      /*
       LOOP
+
          BEGIN
+         
             SELECT CACHE_KEY
               INTO l_key
               FROM MI_CACHE
              WHERE SESSION_ID = '*'
-               AND CACHE_NS = cSchedule_Lock_Ns
+               AND CACHE_NS  = cSchedule_Lock_Ns
                AND CACHE_KEY = cSchedule_Lock_Key
                FOR UPDATE;
+               
             RETURN;
+            
          EXCEPTION
             WHEN NO_DATA_FOUND THEN
-               MI_Cache_Api.put_Global_Value(cSchedule_Lock_Ns, cSchedule_Lock_Key, '1');
+                 MI_Cache_Api.put_Global_Value( cSchedule_Lock_Ns, cSchedule_Lock_Key, '1');
          END;
+      
       END LOOP;
+      */
+      
    END lock_Schedule_Cache;
 
 
@@ -1187,19 +1209,28 @@ IS
    ) RETURN CLOB
    IS
       PRAGMA AUTONOMOUS_TRANSACTION;
-      l_calc CLOB;
+      l_calc    CLOB;
       l_payload VARCHAR2(4000);
    BEGIN
-      lock_Schedule_Cache;
+      
+      lock_Schedule_Cache( to_char( p_day, cDate_Mask ) );
+      
       l_calc := MI_Cache_Api.get_Global_Json(cSchedule_Cache_Ns, p_key);
+      
       IF l_calc IS NULL THEN
+      
          l_payload := get_Sched_Calc(p_day);
+         
          DBMS_LOB.createTemporary(l_calc, TRUE, DBMS_LOB.SESSION);
          DBMS_LOB.writeAppend(l_calc, LENGTH(l_payload), l_payload);
-         MI_Cache_Api.put_Global_Value(cSchedule_Cache_Ns, p_key, p_cache_json => l_calc);
+         
+         MI_Cache_Api.put_Global_Value( cSchedule_Cache_Ns, p_key, p_cache_json => l_calc );
+         
       END IF;
       COMMIT;
+      
       RETURN l_calc;
+      
    EXCEPTION
       WHEN OTHERS THEN
          ROLLBACK;
@@ -1210,24 +1241,20 @@ IS
    END load_Schedule_Day;
 
 
-   /* Календарная дата для JSON в формате YYYY-MM-DD. */
-   FUNCTION schedule_Date_Text(p_day IN DATE) RETURN VARCHAR2
-   IS
-   BEGIN
-      RETURN TO_CHAR(EXTRACT(YEAR FROM p_day), 'FM0000')
-         || '-' || TO_CHAR(EXTRACT(MONTH FROM p_day), 'FM00')
-         || '-' || TO_CHAR(EXTRACT(DAY FROM p_day), 'FM00');
-   END schedule_Date_Text;
-
-
    /* Считает минуты от полуночи из времени в формате HH24:MI. */
-   FUNCTION schedule_Minute_Of_Day(p_time IN VARCHAR2) RETURN PLS_INTEGER
+   FUNCTION schedule_Minute_Of_Day(
+      p_time IN VARCHAR2
+   ) 
+      RETURN PLS_INTEGER
    IS
    BEGIN
+   
       IF NOT REGEXP_LIKE(p_time, '^([01][0-9]|2[0-3]):[0-5][0-9]$', 'c') THEN
          MI_ResultCtx.raise_Error('MI_0600_INVALID_SCHEDULE_TIME', 'Ожидается время в формате HH24:MI');
       END IF;
-      RETURN TO_NUMBER(SUBSTR(p_time, 1, 2)) * 60 + TO_NUMBER(SUBSTR(p_time, 4, 2));
+      
+      RETURN TO_NUMBER( SUBSTR(p_time, 1, 2)) * 60 + TO_NUMBER(SUBSTR(p_time, 4, 2));
+      
    END schedule_Minute_Of_Day;
 
 
@@ -1244,25 +1271,28 @@ IS
       p_on_date       IN   DATE DEFAULT NULL
    )
    IS
-      l_moment       DATE;      -- полный момент: дата + время
-      l_day          DATE;      -- обрезанная дата (ключ кэша)
-      l_day_text     VARCHAR2(10);
-      l_calc         CLOB;
-      l_beg_f        VARCHAR2(5);
-      l_end_f        VARCHAR2(5);
+      l_moment        DATE;      -- полный момент: дата + время
+      l_day           DATE;      -- обрезанная дата (ключ кэша)
+      l_day_text      VARCHAR2(10);
+      l_calc          CLOB;
+      l_beg_f         VARCHAR2(5);
+      l_end_f         VARCHAR2(5);
 
-      l_beg_min      PLS_INTEGER;
-      l_end_min      PLS_INTEGER;
-      l_now_min      PLS_INTEGER;
-      l_duty         PLS_INTEGER;
+      l_beg_min       PLS_INTEGER;
+      l_end_min       PLS_INTEGER;
+      l_now_min       PLS_INTEGER;
+      l_duty          PLS_INTEGER;
    BEGIN
 
       g_log.enter_f (
          p_function_name => 'get_schedule_config',
          p_message_text  => 'Запрос конфигурации расписания, p_on_date='
-            || CASE WHEN p_on_date IS NULL THEN '<NULL>'
-                    ELSE schedule_Date_Text(p_on_date) || 'T' || TO_CHAR(p_on_date, cSchedule_Time_Mask)
-               END
+                            || 
+                            CASE 
+                              WHEN p_on_date IS NULL THEN '<NULL>'
+                            ELSE 
+                              to_char( p_on_date, cDate_Mask ) || 'T' || TO_CHAR( p_on_date, cTime_Mask )
+                            END
       );
 
       p_use_schedule  := NULL;
@@ -1279,21 +1309,25 @@ IS
          -- Полный момент (не TRUNC!): если дату не передали - "сейчас"
          l_moment       := NVL( p_on_date, SYSDATE );
          l_day          := TRUNC( l_moment );
-         l_day_text     := schedule_Date_Text(l_day);
+         l_day_text     := to_char( p_on_date, cDate_Mask );
+         
          p_resolved_date := l_day;
 
          l_calc := MI_Cache_Api.get_Global_Json(cSchedule_Cache_Ns, l_day_text);
+         
          IF l_calc IS NULL THEN
             l_calc := load_Schedule_Day(l_day, l_day_text);
          END IF;
 
-         SELECT JSON_VALUE(l_calc, '$.use' RETURNING NUMBER ERROR ON ERROR),
+         SELECT JSON_VALUE(l_calc, '$.use'     RETURNING NUMBER ERROR ON ERROR),
                 JSON_VALUE(l_calc, '$.workday' RETURNING NUMBER ERROR ON ERROR),
-                JSON_VALUE(l_calc, '$.beg' RETURNING VARCHAR2(5) ERROR ON ERROR),
-                JSON_VALUE(l_calc, '$.end' RETURNING VARCHAR2(5) ERROR ON ERROR)
+                JSON_VALUE(l_calc, '$.beg'     RETURNING VARCHAR2(5) ERROR ON ERROR),
+                JSON_VALUE(l_calc, '$.end'     RETURNING VARCHAR2(5) ERROR ON ERROR)
            INTO p_use_schedule, p_is_workday, l_beg_f, l_end_f
            FROM DUAL;
+           
          DBMS_LOB.freeTemporary(l_calc);
+
          l_calc := NULL;
 
          IF p_use_schedule = 0 THEN
@@ -1304,10 +1338,11 @@ IS
          ELSE
 
             -- Момент суток в минутах: 0..1439
-            l_now_min := schedule_Minute_Of_Day(TO_CHAR(l_moment, cSchedule_Time_Mask));
+            l_now_min := schedule_Minute_Of_Day(TO_CHAR(l_moment, cTime_Mask));
             l_duty    := 0;
 
             IF l_beg_f IS NOT NULL AND l_end_f IS NOT NULL THEN
+            
                l_beg_min := schedule_Minute_Of_Day(l_beg_f);
                l_end_min := schedule_Minute_Of_Day(l_end_f);
 
@@ -1398,7 +1433,7 @@ IS
    IS
       PRAGMA AUTONOMOUS_TRANSACTION;
    BEGIN
-      lock_Schedule_Cache;
+      lock_Schedule_Cache(NULL);
       MI_Cache_Api.invalidate_Global_Namespace(cSchedule_Cache_Ns);
       COMMIT;
       g_log.info (
