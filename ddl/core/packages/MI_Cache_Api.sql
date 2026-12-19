@@ -532,7 +532,7 @@ IS
                                                      END;
    BEGIN
    
-      IF NOT valid_Key( 'invalidate_key', p_cache_ns, p_cache_key ) THEN
+      IF NOT valid_Key( 'invalidate_key', p_cache_ns, c_Lock_Key ) THEN
          RAISE e_illegal_Argument;
       END IF;
 

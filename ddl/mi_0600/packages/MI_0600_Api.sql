@@ -186,7 +186,7 @@ IS
    cSchedule_Lock_Ns   CONSTANT MI_CACHE.CACHE_NS%TYPE := 'MI_0600.SCHEDULE.LOCK';
    cSchedule_Lock_Key  CONSTANT MI_CACHE.CACHE_KEY%TYPE := 'REFRESH';
    cTime_Mask          CONSTANT VARCHAR2(7) := 'HH24:MI';
-   cDate_Mask          CONSTANT VARCHAR2(7) := 'YYYY-MM-DD';
+   cDate_Mask          CONSTANT VARCHAR2(10) := 'YYYY-MM-DD';
 
    /* Глобальный логгер */
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
