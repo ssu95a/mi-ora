@@ -1166,39 +1166,11 @@ IS
    END get_Sched_Calc;
 
 
-   /* Блокировка для write-операций над кэшем расписания. */
-   PROCEDURE lock_Schedule_Cache(
-      p_textDateOn IN VARCHAR2
-   )
+   /* Сериализует расчёт и сброс кэша расписания. */
+   PROCEDURE lock_Schedule_Cache
    IS
-      l_key MI_CACHE.CACHE_KEY%TYPE;
    BEGIN
-   
-      Mi_Cache_Api.lock_Global_Key( cSchedule_Cache_Ns, p_textDateOn );
-   
-      /*
-      LOOP
-
-         BEGIN
-         
-            SELECT CACHE_KEY
-              INTO l_key
-              FROM MI_CACHE
-             WHERE SESSION_ID = '*'
-               AND CACHE_NS  = cSchedule_Lock_Ns
-               AND CACHE_KEY = cSchedule_Lock_Key
-               FOR UPDATE;
-               
-            RETURN;
-            
-         EXCEPTION
-            WHEN NO_DATA_FOUND THEN
-                 MI_Cache_Api.put_Global_Value( cSchedule_Lock_Ns, cSchedule_Lock_Key, '1');
-         END;
-      
-      END LOOP;
-      */
-      
+      MI_Cache_Api.lock_Global_Key(cSchedule_Lock_Ns, cSchedule_Lock_Key);
    END lock_Schedule_Cache;
 
 
@@ -1213,7 +1185,7 @@ IS
       l_payload VARCHAR2(4000);
    BEGIN
       
-      lock_Schedule_Cache( to_char( p_day, cDate_Mask ) );
+      lock_Schedule_Cache;
       
       l_calc := MI_Cache_Api.get_Global_Json(cSchedule_Cache_Ns, p_key);
       
@@ -1309,7 +1281,7 @@ IS
          -- Полный момент (не TRUNC!): если дату не передали - "сейчас"
          l_moment       := NVL( p_on_date, SYSDATE );
          l_day          := TRUNC( l_moment );
-         l_day_text     := to_char( p_on_date, cDate_Mask );
+         l_day_text     := TO_CHAR(l_day, cDate_Mask, 'NLS_CALENDAR=GREGORIAN');
          
          p_resolved_date := l_day;
 
@@ -1433,7 +1405,7 @@ IS
    IS
       PRAGMA AUTONOMOUS_TRANSACTION;
    BEGIN
-      lock_Schedule_Cache(NULL);
+      lock_Schedule_Cache;
       MI_Cache_Api.invalidate_Global_Namespace(cSchedule_Cache_Ns);
       COMMIT;
       g_log.info (

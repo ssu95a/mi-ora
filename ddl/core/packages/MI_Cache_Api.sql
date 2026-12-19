@@ -344,6 +344,9 @@ IS
       COMMIT;
       
    EXCEPTION
+      WHEN e_illegal_Argument THEN
+         ROLLBACK;
+         RETURN;
       WHEN e_check_constraint OR e_invalid_lob OR e_missing_lob OR e_lob_transaction THEN
          ROLLBACK;
          warn_Log('put', 'Некорректный JSON или CLOB, ' || SQLERRM, p_cache_ns, p_cache_key);
