@@ -304,7 +304,7 @@ IS
       l_log.enter_f (
          'process_Document_Received',
          ', p_original_req_uuid=' || NVL( SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
-         || ', p_message_uuid='      || NVL( SUBSTR(p_message_uuid, 1, 64), '<NULL>')
+         || ', p_message_uuid='   || NVL( SUBSTR(p_message_uuid, 1, 64), '<NULL>')
          || ', p_task_id='   || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')
          || ', p_doc_type='  || NVL(SUBSTR(p_doc_type, 1, 64), '<NULL>')
          || ', p_doc_date='  || NVL(TO_CHAR(p_doc_date, 'YYYY-MM-DD"T"HH24:MI:SS'), '<NULL>')
@@ -325,8 +325,10 @@ IS
       p_ret_info     := NULL;
 
       IF p_inf_id IS NULL THEN
+      
          p_ret_info := 'MI_0607_INVALID_INF_ID: p_inf_id must not be NULL';
          RETURN;
+         
       END IF;
 
       l_message_uuid      := MI_Utils.normalyze_Uuid(p_message_uuid);

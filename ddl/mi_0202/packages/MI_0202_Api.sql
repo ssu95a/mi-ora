@@ -100,8 +100,8 @@ IS
 
    /* */
    cInf_Id    CONSTANT MI_INF.INF_ID%TYPE := 202;
-   cFps_Check CONSTANT VARCHAR2(100)       := 'SMEV.202.CHECK';
-   cLogger    CONSTANT VARCHAR2(64)        := 'mi.0202';
+   cFps_Check CONSTANT VARCHAR2(100)      := 'SMEV.202.CHECK';
+   cLogger    CONSTANT VARCHAR2(64)       := 'mi.0202';
 
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
@@ -146,11 +146,7 @@ IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
    
-      l_result :=
-         MI_ResultCtx.success(
-            p_code => p_code,
-            p_info => p_info
-         );
+      l_result := MI_ResultCtx.success( p_code => p_code, p_info => p_info );
 
       MI_ResultCtx.put_Number(l_result, 'ret_code', RET_OK);
       MI_ResultCtx.put_Number(l_result, 'req_id', p_req_id);
@@ -583,11 +579,7 @@ IS
       l_dbeg_reg     := parse_Date(null_If_Empty(l_dbeg_reg_text));
       l_dend_reg     := parse_Date(null_If_Empty(l_dend_reg_text));
 
-      IF l_full_address IS NULL
-         AND l_postcode IS NULL
-         AND l_region_name IS NULL
-         AND l_city_name IS NULL
-         AND l_street_name IS NULL
+      IF l_full_address IS NULL AND l_postcode IS NULL AND l_region_name IS NULL AND l_city_name IS NULL AND l_street_name IS NULL
       THEN
          RETURN;
       END IF;
@@ -654,7 +646,7 @@ IS
          l_dend_reg
       );
 
-      g_log.variable_Value(
+      g_log.variable_Value (
          p_variable_name => 'addr_id',
          p_value_text    => TO_CHAR(l_addr_id) || ' (itype=' || TO_CHAR(p_itype) || ')'
       );
@@ -717,6 +709,7 @@ IS
       END IF;
 
       IF NOT is_Json_Object(p_payload_text) THEN
+
          RETURN
             failure_Result (
                p_code => 'MI_0202_INVALID_PAYLOAD',
@@ -725,33 +718,13 @@ IS
             
       END IF;
 
-      SELECT JSON_VALUE( p_payload_text, '$.kind' RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.orderId' RETURNING NUMBER ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.orderTimestamp' RETURNING VARCHAR2(100) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.subservice.code' RETURNING VARCHAR2(100) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.subservice.title' RETURNING VARCHAR2(500) ERROR ON ERROR
-             ),
-             JSON_VALUE(
-                p_payload_text,
-                '$.subservice.anyData.Product_Type.What_kind_agreement'
-                RETURNING VARCHAR2(50) ERROR ON ERROR
-             ),
-             JSON_QUERY(
-                p_payload_text,
-                '$.subjects[0].person'
-                RETURNING VARCHAR2(4000) ERROR ON ERROR
-             ),
+      SELECT JSON_VALUE( p_payload_text, '$.kind'    RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.orderId' RETURNING NUMBER ERROR ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.orderTimestamp' RETURNING VARCHAR2(100) ERROR ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.subservice.code' RETURNING VARCHAR2(100) ERROR ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.subservice.title' RETURNING VARCHAR2(500) ERROR ON ERROR ),
+             JSON_VALUE( p_payload_text, '$.subservice.anyData.Product_Type.What_kind_agreement' RETURNING VARCHAR2(50) ERROR ON ERROR ),
+             JSON_QUERY( p_payload_text, '$.subjects[0].person' RETURNING VARCHAR2(4000) ERROR ON ERROR ),
              JSON_QUERY(
                 p_payload_text,
                 '$.subjects[0].foreignPerson'
@@ -956,19 +929,20 @@ IS
          RAISE;
 
       WHEN OTHERS THEN
+      
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
          MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
 
-         l_log.error(
+         l_log.error (
             p_message_text => 'create_Item failed',
             p_action_code  => 'create',
             p_details_text => TO_CLOB(l_sqlerrm)
          );
 
          l_result :=
-            MI_ResultCtx.from_Exception(
+            MI_ResultCtx.from_Exception (
                p_sqlcode => l_sqlcode,
                p_sqlerrm => l_sqlerrm,
                p_code    => 'MI_0202_ITEM_CREATE_FAILED',
@@ -978,6 +952,7 @@ IS
          MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
 
          RETURN l_result;
+         
    END create_Item_Impl;
 
 
@@ -993,12 +968,13 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
+   
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
 
       l_result :=
-         create_Item_Impl(
+         create_Item_Impl (
             p_req_id       => p_req_id,
             p_payload_text => p_payload_text
          );
@@ -1016,6 +992,7 @@ IS
          p_ret_code      => p_ret_code,
          p_ret_info      => p_ret_info
       );
+      
    END create_Item;
 
 
@@ -1067,6 +1044,7 @@ IS
       l_log             MI_Logger_T := g_log;
       
    BEGIN
+   
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1093,7 +1071,7 @@ IS
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
       
-         MI_ResultCtx.export_Jdbc_Result(
+         MI_ResultCtx.export_Jdbc_Result (
             p_result        => l_result,
             p_success_code  => RET_OK,
             p_failure_code  => RET_FAIL,
@@ -1130,14 +1108,14 @@ IS
       ELSE
       
          l_req_id :=
-            MI_ResultCtx.result_Number(
+            MI_ResultCtx.result_Number (
                p_result => l_request_result,
                p_name   => 'req_id'
             );
 
          IF l_req_id IS NULL THEN
             l_result :=
-               failure_From_Cause(
+               failure_From_Cause (
                   p_code  => 'MI_0202_REQ_ID_MISSING',
                   p_info  => 'MI_Request_Api did not return req_id',
                   p_cause => l_request_result
@@ -1224,6 +1202,7 @@ IS
       );
 
       IF MI_ResultCtx.is_Success(l_result) THEN
+      
          p_ret_info := l_fps_result;
 
          l_log.context(
@@ -1237,6 +1216,7 @@ IS
             p_message_text => 'MI_0202 request applied',
             p_action_code  => 'apply'
          );
+         
       END IF;
 
    EXCEPTION
@@ -1248,7 +1228,7 @@ IS
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         MI_Transaction.rollback_Savepoint( l_savepoint_name, l_log );
 
          p_req_id   := NULL;
          p_itm_id   := NULL;
@@ -1273,7 +1253,7 @@ IS
 
          MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
 
-         MI_ResultCtx.export_Jdbc_Result(
+         MI_ResultCtx.export_Jdbc_Result (
             p_result        => l_result,
             p_success_code  => RET_OK,
             p_failure_code  => RET_FAIL,
@@ -1286,6 +1266,7 @@ IS
             p_action_code  => l_phase,
             p_details_text => TO_CLOB(l_sqlerrm)
          );
+         
    END apply_Request;
 
 
@@ -1334,6 +1315,7 @@ IS
        WHERE ITM_ID = p_itm_id;
 
       IF p_item.PERSON_ID IS NOT NULL THEN
+      
          SELECT *
            INTO p_person
            FROM MI_PERSON
@@ -1356,7 +1338,9 @@ IS
           WHERE a.PERSON_ID = p_item.PERSON_ID
             AND ad.ITM_ID = p_item.ITM_ID
           ORDER BY a.ADDR_ID, a.ITYPE;
+          
       END IF;
+      
    END get_Item_Row;
 
 
