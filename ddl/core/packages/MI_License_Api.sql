@@ -22,7 +22,7 @@ IS
       SQL версия. 
       Если лицензия нет, то уточняем причину.
    */
-   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT VARCHAR2, p_res_Info OUT VARCHAR2 );
+   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT INTEGER, p_res_Info OUT VARCHAR2 );
    
  
    /* Получение общего списка лицензий */
@@ -60,7 +60,7 @@ IS
       SQL версия. 
       Если лицензия нет, то уточняем причину
    */
-   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT VARCHAR2, p_res_Info OUT VARCHAR2 )
+   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT INTEGER, p_res_Info OUT VARCHAR2 )
    IS
    BEGIN
       
