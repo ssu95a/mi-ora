@@ -2,23 +2,33 @@ CREATE OR REPLACE PACKAGE MI_License_Api
 IS
 
    /* 
-      MI. Служба ведения и проверки лицензии 
+      MI-edo. Служба ведения и проверки лицензии 
       
-      Работа строиться вокруг таблицы MI_LIC
+      Работа строится вокруг таблицы MI_LIC
    */
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {14.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {24.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
       RETURN VARCHAR2;
 
+
    /* Проверка лицензии */
    FUNCTION check_License( p_lic_Id IN INTEGER )
       RETURN BOOLEAN;
 
+
+   /* Проверка лицензии. 
+      SQL версия. 
+      Если лицензия нет, то уточняем причину.
+   */
+   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT VARCHAR2, p_res_Info OUT VARCHAR2 );
+   
+ 
    /* Получение общего списка лицензий */
    FUNCTION get_Licenses( p_lic_Kind IN CHAR )
       RETURN SYS.ODCINUMBERLIST;
+
       
    /* Получение доступного списка лицензий */
    FUNCTION get_Available_Licenses( p_lic_Kind IN CHAR )
@@ -44,6 +54,39 @@ IS
    BEGIN
       RETURN QTRN.Get_Bank_Name(issc => p_lic_Id) IS NOT NULL;
    END check_License;
+
+
+   /* Проверка лицензии. 
+      SQL версия. 
+      Если лицензия нет, то уточняем причину
+   */
+   PROCEDURE check_Lic( p_lic_Id IN INTEGER, p_res_Code OUT VARCHAR2, p_res_Info OUT VARCHAR2 )
+   IS
+   BEGIN
+      
+      p_res_Code := CASE WHEN QTRN.Get_Bank_Name(issc => p_lic_Id) IS NULL THEN 0 ELSE 1 END;
+      
+      IF p_res_Code = 0 THEN
+      
+         DECLARE
+            l_name ssc.csscname%TYPE;
+         BEGIN
+               
+            SELECT ssc.csscname 
+              INTO l_name
+              FROM ssc 
+             WHERE ssc.issccode = p_lic_Id;
+             
+            p_res_Info := 'Отсутсвует лицензия на модуль ' || p_lic_Id || ' - "' || l_name ||'"'; 
+         
+         EXCEPTION      
+            WHEN no_data_found THEN
+                 p_res_Info := 'Отсутсвует запись с кодом' || p_lic_Id || ', в общем реестре лицензий ЦАБС XXI век.'; 
+         END;
+         
+      END IF;
+      
+   END check_Lic;
 
 
    /* Получение общего списка лицензий */
