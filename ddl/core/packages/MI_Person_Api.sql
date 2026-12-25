@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_Person_Api
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.3} {26.11.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.1.0} {25.12.2026} Sulimoff$';
 
    /* */
    FUNCTION get_Version

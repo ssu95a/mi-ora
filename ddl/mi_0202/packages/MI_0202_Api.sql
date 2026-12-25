@@ -1,8 +1,8 @@
 CREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
-   
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.0.1} {09.12.2026} Sulimoff$';
+
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {25.12.2026} Sulimov$';
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
    RET_OK   CONSTANT PLS_INTEGER :=  0;
@@ -43,11 +43,11 @@ IS
    /*
       Полный контракт PG apply_request с идентификаторами созданных строк.
 
-      Вся операция атомарна. 
-      В отличие от PG-порта автономные транзакции не используются: 
-         Java/caller владеет COMMIT/ROLLBACK, пакет — только своим savepoint. 
+      Вся операция атомарна.
+      В отличие от PG-порта автономные транзакции не используются:
+         Java/caller владеет COMMIT/ROLLBACK, пакет ? только своим savepoint.
          При любом отказе ФПЗ созданные MI_REQ/MI_0202/person/address
-         
+
       откатываются до savepoint.
    */
    PROCEDURE apply_Request (
@@ -100,13 +100,30 @@ IS
 
    /* */
    cInf_Id    CONSTANT MI_INF.INF_ID%TYPE := 202;
-   cFps_Check CONSTANT VARCHAR2(100)      := 'SMEV.202.CHECK';
+   cFps_Check CONSTANT VARCHAR2(100)      := 'MIEDO.202.CHECK';
    cLogger    CONSTANT VARCHAR2(64)       := 'mi.0202';
 
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
+   -- Точки входа ФПЗ для модуля 0202 (Социальные счета и вклады)
+   cFps_Client_Check CONSTANT VARCHAR2(100) := 'MIEDO.202.CLIENT.CHECK';
+   cFps_Dict_Check   CONSTANT VARCHAR2(100) := 'MIEDO.202.DICT.CHECK';
+   cFps_Acc_Params   CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.PARAMS';
+   cFps_Acc_Tariff   CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.TARIFF';
+   cFps_Acc_Report   CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.REPORT';
+   cFps_Client_Kig   CONSTANT VARCHAR2(100) := 'MIEDO.202.CLIENT.KIG';
+   cFps_Acc_Kig      CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.KIG';
+
+   -- Константы КИГ (Категории и Группы счетов)
+   cCat_Account      CONSTANT NUMBER := 3;
+   cGrp_Soc_Account  CONSTANT NUMBER := 192; -- Социальный счёт
+   cGrp_Soc_Deposit  CONSTANT NUMBER := 193; -- Социальный вклад
+   cGrp_Auto_Open    CONSTANT NUMBER := 194; -- Автооткрытие зарезервированного счёта
+
+
    /* */
    TYPE Person_Data_t IS RECORD
+
    (
       last_name        MI_PERSON.LAST_NAME%TYPE,
       first_name       MI_PERSON.FIRST_NAME%TYPE,
@@ -134,6 +151,23 @@ IS
    END get_Version;
 
 
+   -- Вспомогательная проверка ошибки отсутствия ФПЗ в справочнике AC
+   FUNCTION is_Fps_Missing_Err (
+      p_sqlerrm IN VARCHAR2
+   )
+      RETURN BOOLEAN
+   IS
+   BEGIN
+      RETURN (
+         INSTR(p_sqlerrm, 'ORA-20599') > 0 OR
+         INSTR(p_sqlerrm, 'не найден идентификатор') > 0 OR
+         INSTR(p_sqlerrm, '[42883]') > 0 OR
+         INSTR(p_sqlerrm, 'PLS-00201') > 0 OR
+         INSTR(p_sqlerrm, 'ORA-06550') > 0
+      );
+   END is_Fps_Missing_Err;
+
+
    /* */
    FUNCTION success_Result (
       p_code     IN VARCHAR2,
@@ -145,7 +179,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
-   
+
       l_result := MI_ResultCtx.success( p_code => p_code, p_info => p_info );
 
       MI_ResultCtx.put_Number(l_result, 'ret_code', RET_OK);
@@ -153,7 +187,7 @@ IS
       MI_ResultCtx.put_Number(l_result, 'itm_id', p_itm_id);
 
       RETURN l_result;
-      
+
    END success_Result;
 
 
@@ -167,7 +201,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
-   
+
       l_result :=
          MI_ResultCtx.failure(
             p_code    => p_code,
@@ -178,7 +212,7 @@ IS
       MI_ResultCtx.put_Number( l_result, 'ret_code', RET_FAIL);
 
       RETURN l_result;
-      
+
    END failure_Result;
 
 
@@ -193,7 +227,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
-   
+
       l_result :=
          MI_ResultCtx.wrap_Exception(
             p_cause   => p_cause,
@@ -205,7 +239,7 @@ IS
       MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
 
       RETURN l_result;
-      
+
    END failure_From_Cause;
 
 
@@ -247,7 +281,7 @@ IS
       l_prefix := LTRIM(DBMS_LOB.SUBSTR(p_json, 4000, 1));
 
       RETURN SUBSTR(l_prefix, 1, 1) = '{';
-      
+
    END is_Json_Object;
 
 
@@ -311,7 +345,7 @@ IS
          WHEN OTHERS THEN
             RETURN FROM_TZ( TO_TIMESTAMP(l_value, 'YYYY-MM-DD"T"HH24:MI:SS'), SESSIONTIMEZONE );
       END;
-      
+
    END parse_Timestamp_Tz;
 
 
@@ -424,18 +458,66 @@ IS
    )
    IS
    BEGIN
-      SELECT JSON_VALUE( p_person_json, '$.lastName'   RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.firstName'  RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.middleName' RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.inn'        RETURNING VARCHAR2(13) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.snils'      RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.birthday'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentType.code'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentSeries'      RETURNING VARCHAR2(10) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentNumber'      RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentIssueDate'   RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentIssuer.code' RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE( p_person_json, '$.personalDoc.documentIssuer.name' RETURNING VARCHAR2(500) ERROR ON ERROR )
+      SELECT CASE
+                WHEN JSON_EXISTS(p_person_json, '$.lastName' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.lastName'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.firstName' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.firstName'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.middleName' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.middleName'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.inn' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.inn'
+                        RETURNING VARCHAR2(13) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.snils' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.snils'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.birthday' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.birthday'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentType.code' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentType.code'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentSeries' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentSeries'
+                        RETURNING VARCHAR2(10) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentNumber' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentNumber'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentIssueDate' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentIssueDate'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentIssuer.code' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentIssuer.code'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_person_json, '$.personalDoc.documentIssuer.name' ERROR ON ERROR)
+                THEN JSON_VALUE(p_person_json, '$.personalDoc.documentIssuer.name'
+                        RETURNING VARCHAR2(500) ERROR ON ERROR)
+             END
         INTO p_person.last_name,
              p_person.first_name,
              p_person.middle_name,
@@ -465,14 +547,14 @@ IS
       p_person.doc_issuer_name := null_If_Empty(p_person.doc_issuer_name);
 
       IF p_person.doc_type_code IS NOT NULL THEN
-      
+
          SELECT MIN(PUD.IPUDID)
            INTO p_person.doc_type_id
            FROM PUD
-          WHERE PUD.CPUDCODE9 = p_person.doc_type_code AND PUD.IPUDUSE = 1;
-            
+          WHERE PUD.CPUDCODE9 = p_person.doc_type_code AND PUD.IPUDUSE = 0;
+
       END IF;
-      
+
    END read_Person;
 
 
@@ -511,31 +593,111 @@ IS
       l_dbeg_reg_text VARCHAR2(20);
       l_dend_reg_text VARCHAR2(20);
    BEGIN
-   
+
       IF p_addr_json IS NULL THEN
          RETURN;
       END IF;
 
-      SELECT JSON_VALUE(p_addr_json, '$.postalCode'   RETURNING VARCHAR2(6)   ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.code'  RETURNING VARCHAR2(2)   ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.type'  RETURNING VARCHAR2(30)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.region.value' RETURNING VARCHAR2(50)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.area.type'    RETURNING VARCHAR2(30)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.area.value'   RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.city.type'    RETURNING VARCHAR2(30)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.city.value'   RETURNING VARCHAR2(50)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.place.type'   RETURNING VARCHAR2(30)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.place.value'  RETURNING VARCHAR2(250) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.street.type'  RETURNING VARCHAR2(30)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.street.value' RETURNING VARCHAR2(200) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.house'        RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.building1'    RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.apartment'    RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.fiasCode'     RETURNING VARCHAR2(36)  ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.building2'    RETURNING VARCHAR2(100) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json, '$.fullAddress'  RETURNING VARCHAR2(250) ERROR ON ERROR),
-             JSON_VALUE(p_addr_json,'$.startDateRegistration' RETURNING VARCHAR2(20) ERROR ON ERROR ),
-             JSON_VALUE(p_addr_json,'$.endDateRegistration'   RETURNING VARCHAR2(20) ERROR ON ERROR )
+      SELECT CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.postalCode' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.postalCode'
+                        RETURNING VARCHAR2(6) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.region.code' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.region.code'
+                        RETURNING VARCHAR2(2) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.region.type' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.region.type'
+                        RETURNING VARCHAR2(30) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.region.value' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.region.value'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.area.type' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.area.type'
+                        RETURNING VARCHAR2(30) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.area.value' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.area.value'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.city.type' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.city.type'
+                        RETURNING VARCHAR2(30) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.city.value' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.city.value'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.place.type' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.place.type'
+                        RETURNING VARCHAR2(30) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.place.value' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.place.value'
+                        RETURNING VARCHAR2(250) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.street.type' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.street.type'
+                        RETURNING VARCHAR2(30) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.street.value' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.street.value'
+                        RETURNING VARCHAR2(200) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.house' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.house'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.building1' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.building1'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.apartment' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.apartment'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.fiasCode' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.fiasCode'
+                        RETURNING VARCHAR2(36) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.building2' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.building2'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.fullAddress' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.fullAddress'
+                        RETURNING VARCHAR2(250) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.startDateRegistration' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.startDateRegistration'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_addr_json, '$.endDateRegistration' ERROR ON ERROR)
+                THEN JSON_VALUE(p_addr_json, '$.endDateRegistration'
+                        RETURNING VARCHAR2(20) ERROR ON ERROR)
+             END
         INTO l_postcode,
              l_region_code,
              l_region_type,
@@ -650,7 +812,7 @@ IS
          p_variable_name => 'addr_id',
          p_value_text    => TO_CHAR(l_addr_id) || ' (itype=' || TO_CHAR(p_itype) || ')'
       );
-      
+
    END save_Address;
 
 
@@ -693,7 +855,7 @@ IS
 
       l_log               MI_Logger_T := g_log;
    BEGIN
-   
+
       l_log.context (
          p_inf_id => cInf_Id,
          p_req_id => p_req_id
@@ -705,7 +867,7 @@ IS
             p_code => 'MI_0202_INVALID_REQ_ID',
             p_info => 'p_req_id must not be NULL'
          );
-            
+
       END IF;
 
       IF NOT is_Json_Object(p_payload_text) THEN
@@ -715,36 +877,84 @@ IS
                p_code => 'MI_0202_INVALID_PAYLOAD',
                p_info => 'p_payload_text must be a strict JSON object'
             );
-            
+
       END IF;
 
-      SELECT JSON_VALUE( p_payload_text, '$.kind'    RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_VALUE( p_payload_text, '$.orderId' RETURNING NUMBER ERROR ON ERROR ),
-             JSON_VALUE( p_payload_text, '$.orderTimestamp' RETURNING VARCHAR2(100) ERROR ON ERROR ),
-             JSON_VALUE( p_payload_text, '$.subservice.code' RETURNING VARCHAR2(100) ERROR ON ERROR ),
-             JSON_VALUE( p_payload_text, '$.subservice.title' RETURNING VARCHAR2(500) ERROR ON ERROR ),
-             JSON_VALUE( p_payload_text, '$.subservice.anyData.Product_Type.What_kind_agreement' RETURNING VARCHAR2(50) ERROR ON ERROR ),
-             JSON_QUERY( p_payload_text, '$.subjects[0].person' RETURNING VARCHAR2(4000) ERROR ON ERROR ),
-             JSON_QUERY(
-                p_payload_text,
-                '$.subjects[0].foreignPerson'
-                RETURNING VARCHAR2(4000) ERROR ON ERROR
-             ),
-             JSON_QUERY(
-                p_payload_text,
-                '$.subservice.anyData'
-                RETURNING VARCHAR2(4000) ERROR ON ERROR
-             ),
-             JSON_QUERY(
-                p_payload_text,
-                '$.subservice.variantData'
-                RETURNING VARCHAR2(4000) ERROR ON ERROR
-             ),
-             JSON_QUERY(
-                p_payload_text,
-                '$.documents'
-                RETURNING VARCHAR2(4000) ERROR ON ERROR
-             )
+      SELECT CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.kind' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.kind'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.orderId' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.orderId'
+                        RETURNING NUMBER ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.orderTimestamp' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.orderTimestamp'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.subservice.code' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.subservice.code'
+                        RETURNING VARCHAR2(100) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.subservice.title' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.subservice.title'
+                        RETURNING VARCHAR2(500) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN JSON_EXISTS(p_payload_text, '$.subservice.anyData.Product_Type.What_kind_agreement' ERROR ON ERROR)
+                THEN JSON_VALUE(p_payload_text, '$.subservice.anyData.Product_Type.What_kind_agreement'
+                        RETURNING VARCHAR2(50) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(p_payload_text, '$.subjects[0].person' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(p_payload_text, '$.subjects[0].person'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(p_payload_text, '$.subjects[0].person'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(p_payload_text, '$.subjects[0].foreignPerson' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(p_payload_text, '$.subjects[0].foreignPerson'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(p_payload_text, '$.subjects[0].foreignPerson'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(p_payload_text, '$.subservice.anyData' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(p_payload_text, '$.subservice.anyData'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(p_payload_text, '$.subservice.anyData'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(p_payload_text, '$.subservice.variantData' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(p_payload_text, '$.subservice.variantData'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(p_payload_text, '$.subservice.variantData'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(p_payload_text, '$.documents' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(p_payload_text, '$.documents'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(p_payload_text, '$.documents'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END
         INTO l_kind,
              l_order_id,
              l_order_time_text,
@@ -757,7 +967,7 @@ IS
              l_variant_data,
              l_documents
         FROM dual;
-
+        
       l_kind             := null_If_Empty(l_kind);
       l_order_time_text  := null_If_Empty(l_order_time_text);
       l_subservice_code  := null_If_Empty(l_subservice_code);
@@ -794,35 +1004,59 @@ IS
       l_person_api_json := json_Person(l_person);
 
       IF l_any_data IS NOT NULL OR l_variant_data IS NOT NULL THEN
-      
+
          l_subservice_data := TO_CLOB('{');
 
          IF l_any_data IS NOT NULL THEN
             l_subservice_data := l_subservice_data || '"anyData":' || l_any_data;
          END IF;
 
-         IF l_variant_data IS NOT NULL THEN 
-            
+         IF l_variant_data IS NOT NULL THEN
+
             IF l_any_data IS NOT NULL THEN
                l_subservice_data := l_subservice_data || ',';
             END IF;
 
             l_subservice_data := l_subservice_data || '"variantData":' || l_variant_data;
-            
+
          END IF;
 
          l_subservice_data := l_subservice_data || '}';
-         
+
       END IF;
 
-      SELECT JSON_QUERY(l_person_json, '$.address' RETURNING VARCHAR2(4000) ERROR ON ERROR),
-             JSON_QUERY(l_person_json, '$.tempRegistrationAddress' RETURNING VARCHAR2(4000) ERROR ON ERROR),
-             JSON_QUERY(l_person_json, '$.factAddress' RETURNING VARCHAR2(4000) ERROR ON ERROR)
+      SELECT CASE
+                WHEN NOT JSON_EXISTS(l_person_json, '$.address' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(l_person_json, '$.address'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(l_person_json, '$.address'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(l_person_json, '$.tempRegistrationAddress' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(l_person_json, '$.tempRegistrationAddress'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(l_person_json, '$.tempRegistrationAddress'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END,
+             CASE
+                WHEN NOT JSON_EXISTS(l_person_json, '$.factAddress' ERROR ON ERROR)
+                THEN NULL
+                WHEN JSON_QUERY(l_person_json, '$.factAddress'
+                        RETURNING VARCHAR2(16) WITH ARRAY WRAPPER NULL ON ERROR) = '[null]'
+                THEN NULL
+                ELSE JSON_QUERY(l_person_json, '$.factAddress'
+                        RETURNING VARCHAR2(4000) ERROR ON ERROR)
+             END
         INTO l_address,
              l_temp_address,
              l_fact_address
         FROM dual;
-
+        
       MI_Transaction.create_Savepoint( l_savepoint_Name );
 
       l_person_result :=
@@ -838,7 +1072,7 @@ IS
             p_log  => l_log
          );
 
-         RETURN 
+         RETURN
          failure_From_Cause(
                p_code  => 'MI_0202_PERSON_FAILED',
                p_info  => 'Не удалось создать или найти person для MI_0202',
@@ -929,7 +1163,7 @@ IS
          RAISE;
 
       WHEN OTHERS THEN
-      
+
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
@@ -939,8 +1173,12 @@ IS
             p_message_text => 'create_Item failed',
             p_action_code  => 'create',
             p_details_text => TO_CLOB(l_sqlerrm)
+                              || CASE WHEN l_sqlcode IN (-40480, -40462) THEN
+                                    TO_CLOB(CHR(10) || 'PAYLOAD_JSON:' || CHR(10))
+                                    || p_payload_text
+                                 END
          );
-
+          
          l_result :=
             MI_ResultCtx.from_Exception (
                p_sqlcode => l_sqlcode,
@@ -952,7 +1190,7 @@ IS
          MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
 
          RETURN l_result;
-         
+
    END create_Item_Impl;
 
 
@@ -968,7 +1206,7 @@ IS
    IS
       l_result MI_ResultCtx.exec_Result_t;
    BEGIN
-   
+
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
@@ -992,7 +1230,7 @@ IS
          p_ret_code      => p_ret_code,
          p_ret_info      => p_ret_info
       );
-      
+
    END create_Item;
 
 
@@ -1004,14 +1242,1484 @@ IS
    IS
       l_parameters AC.T_TabParameter := AC.T_TabParameter(TO_CHAR(p_itm_id));
    BEGIN
-   
+
       RETURN
          AC.Get_Value2(
             cDefint  => cFps_Check,
             tabParam => l_parameters
          );
-         
+
    END call_Fps_Check;
+
+
+   /*
+      Парсинг списка КИГ из ФПЗ (формат: '3/194, 3/192' или '3.194; 3.192')
+      p_target = 'CUS' -> заполняет ACCOUNT2.set_gcs_table перед ins_cus
+      p_target = 'ACC' -> проставляет на счёт через ACCOUNT2.ins_acc_catnum
+   */
+   FUNCTION apply_Kig_String (
+      p_kig_str  IN VARCHAR2,
+      p_target   IN VARCHAR2,
+      p_acc      IN VARCHAR2 DEFAULT NULL,
+      p_cur      IN VARCHAR2 DEFAULT NULL
+   )
+      RETURN VARCHAR2
+   IS
+      l_str     VARCHAR2(4000);
+      l_item    VARCHAR2(100);
+      l_cat     NUMBER;
+      l_grp     NUMBER;
+      l_sep_pos PLS_INTEGER;
+      l_err     VARCHAR2(1000);
+   BEGIN
+      IF p_kig_str IS NULL OR TRIM(p_kig_str) IS NULL THEN
+         RETURN NULL;
+      END IF;
+
+      -- Приводим разделители элементов к запятой
+      l_str := REPLACE(REPLACE(TRIM(p_kig_str), ';', ','), ' ', '');
+
+      FOR rec IN (
+         SELECT REGEXP_SUBSTR(l_str, '[^,]+', 1, LEVEL) AS token
+           FROM dual
+        CONNECT BY REGEXP_SUBSTR(l_str, '[^,]+', 1, LEVEL) IS NOT NULL
+      ) LOOP
+         l_item := TRIM(rec.token);
+         IF l_item IS NOT NULL THEN
+            l_sep_pos := INSTR(l_item, '/');
+            IF l_sep_pos = 0 THEN
+               l_sep_pos := INSTR(l_item, '.');
+            END IF;
+
+            IF l_sep_pos > 1 THEN
+               l_cat := TO_NUMBER(SUBSTR(l_item, 1, l_sep_pos - 1));
+               l_grp := TO_NUMBER(SUBSTR(l_item, l_sep_pos + 1));
+
+               IF p_target = 'CUS' THEN
+                  ACCOUNT2.set_gcs_table(pCat => l_cat, pNum => l_grp);
+               ELSIF p_target = 'ACC' THEN
+                  l_err := ACCOUNT2.ins_acc_catnum(
+                     pAcc => p_acc,
+                     pCur => p_cur,
+                     pCat => l_cat,
+                     pGrp => l_grp
+                  );
+                  IF l_err IS NOT NULL THEN
+                     RETURN 'Ошибка простановки КИГ ' || l_cat || '/' || l_grp || ': ' || l_err;
+                  END IF;
+               END IF;
+            END IF;
+         END IF;
+      END LOOP;
+
+      RETURN NULL;
+   EXCEPTION
+      WHEN OTHERS THEN
+         RETURN 'Ошибка разбора списка КИГ [' || p_kig_str || ']: ' || SQLERRM;
+   END apply_Kig_String;
+
+
+   /*
+      Простановка дополнительного атрибута клиента 829 = '1'
+      при открытии социального счёта или социального вклада.
+   */
+   FUNCTION set_Client_Social_Attr (
+      p_icusnum IN CUS.ICUSNUM%TYPE,
+      p_log     IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      c_Attr_Social CONSTANT NUMBER := 829;
+      l_ret         NUMBER;
+   BEGIN
+      l_ret := PCusAttr.set_cli_add_attr(
+         pCLI      => p_icusnum,
+         pATR      => c_Attr_Social,
+         pVALUE    => '1',
+         PDATE     => SYSDATE,
+         pValidate => 1
+      );
+
+      IF NVL(l_ret, -1) < 0 THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_CLIENT_ATTR_829_FAILED',
+            p_info => 'Ошибка установки доп. атрибута клиента 829=1 (код возврата ' || NVL(TO_CHAR(l_ret), 'NULL') || ')'
+         );
+      END IF;
+
+      p_log.info(
+         p_message_text => 'На клиента ' || p_icusnum || ' установлен доп. атрибут 829 = 1',
+         p_action_code  => 'client_attr_829'
+      );
+
+      RETURN success_Result('MI_0202_ATTR_829_OK', 'OK');
+   EXCEPTION
+      WHEN OTHERS THEN
+         RETURN failure_Result(
+            p_code    => 'MI_0202_CLIENT_ATTR_829_ERROR',
+            p_info    => 'Исключение при установке доп. атрибута 829: ' || SQLERRM,
+            p_details => TO_CLOB(SQLERRM)
+         );
+   END set_Client_Social_Attr;
+
+
+   /*
+      Поиск клиента в АБС (через ФПЗ MIEDO.202.CLIENT.CHECK или по умолчанию по ИНН и ФИО)
+      и заведение нового клиента через ACCOUNT2.ins_cus при его отсутствии.
+   */
+   FUNCTION resolve_Or_Create_Customer (
+      p_itm_id      IN  MI_0202.ITM_ID%TYPE,
+      p_person      IN  MI_PERSON%ROWTYPE,
+      p_links       IN  P2A_Row_List_t,
+      p_addresses   IN  Address_Row_List_t,
+      p_agreement_type IN MI_0202.AGREEMENT_TYPE%TYPE,
+      p_icusnum     OUT CUS.ICUSNUM%TYPE,
+      p_log         IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_fps_res      VARCHAR2(4000);
+      l_full_fio     VARCHAR2(500);
+      l_cus_rec      ACCOUNT2.CUS_TYPE;
+      l_err          VARCHAR2(4000);
+      l_new_cusnum   NUMBER;
+      l_oksm_num     NUMBER;
+   BEGIN
+      p_icusnum := NULL;
+
+      -- 1. Если в MI_PERSON уже проставлен icusnum (например, при повторном прогоне)
+      IF p_person.ICUSNUM IS NOT NULL THEN
+         p_icusnum := p_person.ICUSNUM;
+         RETURN success_Result('MI_0202_CLIENT_LINKED', 'Клиент уже привязан: ' || p_icusnum);
+      END IF;
+
+      -- 2. Попытка вызова кастомной ФПЗ проверки/поиска клиента (MIEDO.202.CLIENT.CHECK)
+      BEGIN
+         l_fps_res := AC.Get_Value2(
+            cDefint  => cFps_Client_Check,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_itm_id),
+               NVL(p_person.INN, ''),
+               NVL(p_person.LAST_NAME, ''),
+               NVL(p_person.FIRST_NAME, ''),
+               NVL(p_person.MIDDLE_NAME, ''),
+               NVL(TO_CHAR(p_person.BIRTH_DATE, 'DD.MM.YYYY'), ''),
+               NVL(p_person.DOC_SER, ''),
+               NVL(p_person.DOC_NUM, '')
+            )
+         );
+
+         l_fps_res := TRIM(l_fps_res);
+
+         -- Если ФПЗ вернула явный отказ
+         IF UPPER(SUBSTR(l_fps_res, 1, 3)) = 'ERR' THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_CLIENT_CHECK_REJECTED',
+               p_info => LTRIM(SUBSTR(l_fps_res, 4), ': ')
+            );
+         END IF;
+
+         -- Если ФПЗ вернула номер найденного клиента > 0
+         IF UPPER(l_fps_res) <> 'CREATE' AND l_fps_res IS NOT NULL AND TO_NUMBER(l_fps_res) > 0 THEN
+            p_icusnum := TO_NUMBER(l_fps_res);
+            p_log.info(
+               p_message_text => 'Клиент найден через ФПЗ ' || cFps_Client_Check || ': icusnum=' || p_icusnum,
+               p_action_code  => 'client_check'
+            );
+            RETURN success_Result('MI_0202_CLIENT_FOUND_FPS', 'Клиент найден через ФПЗ: ' || p_icusnum);
+         END IF;
+
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Client_Check || ' не настроена ? используем поиск по умолчанию (ИНН + ФИО)',
+                  p_action_code  => 'client_check'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_CLIENT_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ проверки клиента: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      -- 3. Поиск по умолчанию (если ФПЗ не настроена или вернула 0/NULL): по ИНН и ФИО
+      IF p_icusnum IS NULL AND p_person.INN IS NOT NULL AND p_person.LAST_NAME IS NOT NULL THEN
+         l_full_fio := TRIM(
+            p_person.LAST_NAME || ' ' || p_person.FIRST_NAME ||
+            CASE WHEN p_person.MIDDLE_NAME IS NOT NULL THEN ' ' || p_person.MIDDLE_NAME ELSE '' END
+         );
+
+         BEGIN
+            SELECT MIN(c.ICUSNUM)
+              INTO p_icusnum
+              FROM CUS c
+             WHERE c.CCUSFLAG = '1' -- Физическое лицо
+               AND TRIM(NVL(c.CCUSIIN, c.CCUSNUMNAL)) = TRIM(p_person.INN)
+               AND (
+                     UPPER(TRIM(c.CCUSNAME)) = UPPER(l_full_fio)
+                  OR (
+                        UPPER(TRIM(c.CCUSLAST_NAME))  = UPPER(TRIM(p_person.LAST_NAME))
+                    AND UPPER(TRIM(c.CCUSFIRST_NAME)) = UPPER(TRIM(p_person.FIRST_NAME))
+                    AND UPPER(NVL(TRIM(c.CCUSMIDDLE_NAME), '*')) = UPPER(NVL(TRIM(p_person.MIDDLE_NAME), '*'))
+                     )
+                   );
+         EXCEPTION
+            WHEN OTHERS THEN
+               p_icusnum := NULL;
+         END;
+
+         IF p_icusnum IS NOT NULL THEN
+            p_log.info(
+               p_message_text => 'Клиент найден по ИНН и ФИО: icusnum=' || p_icusnum,
+               p_action_code  => 'client_search'
+            );
+            RETURN success_Result('MI_0202_CLIENT_FOUND_DEFAULT', 'Клиент найден по ИНН и ФИО: ' || p_icusnum);
+         END IF;
+      END IF;
+
+      -- 4. Если клиент не найден в АБС ? проверяем, разрешено ли автозаведение новых клиентов
+      IF NVL(UPPER(l_fps_res), '*') <> 'CREATE' THEN
+         IF NOT MI_Utils.to_Bool(MI_prp.get_Wsp_Property(202, 'AUTO_CREATE_CLIENT', 'false')) THEN
+            p_log.info(
+               p_message_text => 'Клиент не найден в АБС, автозаведение отключено настройкой AUTO_CREATE_CLIENT',
+               p_action_code  => 'client_search'
+            );
+            RETURN failure_Result(
+               p_code => 'MI_0202_CLIENT_NOT_FOUND',
+               p_info => 'Клиент не найден в АБС по ИНН и ФИО'
+            );
+         END IF;
+      END IF;
+
+      l_full_fio := TRIM(
+         p_person.LAST_NAME || ' ' || p_person.FIRST_NAME ||
+         CASE WHEN p_person.MIDDLE_NAME IS NOT NULL THEN ' ' || p_person.MIDDLE_NAME ELSE '' END
+      );
+
+      l_cus_rec.CCUSFLAG        := '1'; -- Физическое лицо
+      l_cus_rec.CCUSREZ         := CASE WHEN NVL(p_person.CTZN_COUNTRY_CODE, '643') = '643' THEN '1' ELSE '2' END;
+      l_cus_rec.ICUSSTATUS      := 0;
+      l_cus_rec.CCUSNAME        := l_full_fio;
+      l_cus_rec.CCUSNAME_SH     := SUBSTR(l_full_fio, 1, 60);
+      l_cus_rec.CCUSLAST_NAME   := p_person.LAST_NAME;
+      l_cus_rec.CCUSFIRST_NAME  := p_person.FIRST_NAME;
+      l_cus_rec.CCUSMIDDLE_NAME := p_person.MIDDLE_NAME;
+      l_cus_rec.CCUSIIN         := p_person.INN;
+      l_cus_rec.CCUSNUMNAL      := p_person.INN;
+      l_cus_rec.CCUSSNILS       := p_person.SNILS;
+      l_cus_rec.DCUSBIRTHDAY    := p_person.BIRTH_DATE;
+      -- l_cus_rec.CCUSPLACE_BIRTH := p_person.BIRTH_PLACE;
+      l_cus_rec.CCUSPHONE1      := p_person.PHONE;
+      l_cus_rec.CCUSEMAIL       := p_person.EMAIL;
+
+      -- Документ удостоверения личности
+      DECLARE
+         l_doc_tp_id NUMBER := p_person.DOC_TYPE_ID;
+      BEGIN
+         IF l_doc_tp_id IS NULL AND p_person.DOC_TYPE_CODE IS NOT NULL THEN
+            SELECT MIN(IPUDID)
+              INTO l_doc_tp_id
+              FROM PUD
+             WHERE (CPUDCODE9 = p_person.DOC_TYPE_CODE OR TO_CHAR(IPUDID) = p_person.DOC_TYPE_CODE)
+               AND IPUDUSE = 0;
+
+            IF l_doc_tp_id IS NULL AND p_person.DOC_TYPE_CODE = '21' THEN
+               SELECT MIN(IPUDID)
+                 INTO l_doc_tp_id
+                 FROM PUD
+                WHERE UPPER(CPUDDOC) LIKE '%ПАСПОРТ%РФ%'
+                  AND IPUDUSE = 0;
+            END IF;
+         END IF;
+
+         IF l_doc_tp_id IS NOT NULL THEN
+            l_cus_rec.CCUSDOCTYPE     := TO_CHAR(l_doc_tp_id);
+            l_cus_rec.CCUSPASSP_SER   := p_person.DOC_SER;
+            l_cus_rec.CCUSPASSP_NUM   := p_person.DOC_NUM;
+            l_cus_rec.DCUSPASSP       := p_person.DOC_ISSUE_DATE;
+            l_cus_rec.CCUSPASSP_PLACE := p_person.DOC_ISSUER_NAME;
+            l_cus_rec.CCUSPASSP_SUBDIV:= p_person.DOC_ISSUER_CODE;
+         ELSE
+            p_log.info(
+               p_message_text => 'Тип документа не найден в PUD (code=' || NVL(p_person.DOC_TYPE_CODE, 'NULL') || ') ? запись в CUS_DOCUM пропущена',
+               p_action_code  => 'client_create'
+            );
+         END IF;
+      END;
+
+      -- Маппинг адресов из MI_ADDR в структуру CUS_TYPE (1-регистрация, 2-временный/почтовый, 3-фактический)
+      IF p_links.COUNT > 0 THEN
+         FOR i IN 1 .. p_links.COUNT LOOP
+            BEGIN
+               l_oksm_num := TO_NUMBER(NVL(p_person.CTZN_COUNTRY_CODE, '643'));
+            EXCEPTION
+               WHEN OTHERS THEN l_oksm_num := 643;
+            END;
+
+            IF p_links(i).ITYPE = 1 THEN
+               l_cus_rec.ICUSADDR_OKSM   := l_oksm_num;
+               l_cus_rec.CCUSADDR_IND    := p_addresses(i).CPOSTCODE;
+               l_cus_rec.ICUSADDR_REG    := TO_NUMBER(NULLIF(p_addresses(i).CREGION_CODE, ''));
+               l_cus_rec.CCUSADDR        := p_addresses(i).CAREA_NAME;
+               l_cus_rec.CCUSADDR_CITY   := p_addresses(i).CCITY_NAME;
+               l_cus_rec.CCUSADDR_PUNCT  := p_addresses(i).CPLACE_NAME;
+               l_cus_rec.CCUSADDR_TLOC   := p_addresses(i).CPLACE_TYPE;
+               l_cus_rec.CCUSADDR_STREET := p_addresses(i).CSTREET_NAME;
+               l_cus_rec.CCUSADDR_TINFR  := p_addresses(i).CSTREET_TYPE;
+               l_cus_rec.CCUSADDR_DOM    := p_addresses(i).CHOUSE;
+               l_cus_rec.CCUSADDR_KORP   := p_addresses(i).CBUILD;
+               l_cus_rec.CCUSADDR_BILD   := p_addresses(i).CSTRCT;
+               l_cus_rec.CCUSADDR_KV     := p_addresses(i).CAPART;
+            ELSIF p_links(i).ITYPE = 2 THEN
+               l_cus_rec.ICUSADDR_PHIS_OKSM   := l_oksm_num;
+               l_cus_rec.CCUSADDR_PHIS_IND    := p_addresses(i).CPOSTCODE;
+               l_cus_rec.ICUSADDR_PHIS_REG    := TO_NUMBER(NULLIF(p_addresses(i).CREGION_CODE, ''));
+               l_cus_rec.CCUSADDR_PHIS        := p_addresses(i).CAREA_NAME;
+               l_cus_rec.CCUSADDR_PHIS_CITY   := p_addresses(i).CCITY_NAME;
+               l_cus_rec.CCUSADDR_PHIS_PUNCT  := p_addresses(i).CPLACE_NAME;
+               l_cus_rec.CCUSADDR_PHIS_TLOC   := p_addresses(i).CPLACE_TYPE;
+               l_cus_rec.CCUSADDR_PHIS_STREET := p_addresses(i).CSTREET_NAME;
+               l_cus_rec.CCUSADDR_PHIS_TINFR  := p_addresses(i).CSTREET_TYPE;
+               l_cus_rec.CCUSADDR_PHIS_DOM    := p_addresses(i).CHOUSE;
+               l_cus_rec.CCUSADDR_PHIS_KORP   := p_addresses(i).CBUILD;
+               l_cus_rec.CCUSADDR_PHIS_BILD   := p_addresses(i).CSTRCT;
+               l_cus_rec.CCUSADDR_PHIS_KV     := p_addresses(i).CAPART;
+            ELSIF p_links(i).ITYPE = 3 THEN
+               l_cus_rec.ICUSADDR_CONT_OKSM   := l_oksm_num;
+               l_cus_rec.CCUSADDR_CONT_IND    := p_addresses(i).CPOSTCODE;
+               l_cus_rec.ICUSADDR_CONT_REG    := TO_NUMBER(NULLIF(p_addresses(i).CREGION_CODE, ''));
+               l_cus_rec.CCUSADDR_CONT        := p_addresses(i).CAREA_NAME;
+               l_cus_rec.CCUSADDR_CONT_CITY   := p_addresses(i).CCITY_NAME;
+               l_cus_rec.CCUSADDR_CONT_PUNCT  := p_addresses(i).CPLACE_NAME;
+               l_cus_rec.CCUSADDR_CONT_TLOC   := p_addresses(i).CPLACE_TYPE;
+               l_cus_rec.CCUSADDR_CONT_STREET := p_addresses(i).CSTREET_NAME;
+               l_cus_rec.CCUSADDR_CONT_TINFR  := p_addresses(i).CSTREET_TYPE;
+               l_cus_rec.CCUSADDR_CONT_DOM    := p_addresses(i).CHOUSE;
+               l_cus_rec.CCUSADDR_CONT_KORP   := p_addresses(i).CBUILD;
+               l_cus_rec.CCUSADDR_CONT_BILD   := p_addresses(i).CSTRCT;
+               l_cus_rec.CCUSADDR_CONT_KV     := p_addresses(i).CAPART;
+            END IF;
+         END LOOP;
+      END IF;
+
+      ACCOUNT2.clear_gcs;
+
+      -- Простановка КИГ при заведении клиента через ФПЗ MIEDO.202.CLIENT.KIG
+      DECLARE
+         l_cli_kig_str VARCHAR2(4000);
+         l_cli_kig_err VARCHAR2(1000);
+      BEGIN
+         l_cli_kig_str := AC.Get_Value2(
+            cDefint  => cFps_Client_Kig,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_itm_id),
+               NVL(p_agreement_type, '')
+            )
+         );
+
+         l_cli_kig_err := apply_Kig_String(p_kig_str => l_cli_kig_str, p_target => 'CUS');
+         IF l_cli_kig_err IS NOT NULL THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_CLIENT_KIG_FAILED',
+               p_info => l_cli_kig_err
+            );
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Client_Kig || ' не настроена ? используются КИГ клиента по умолчанию',
+                  p_action_code  => 'client_kig'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_CLIENT_KIG_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ КИГ клиента: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      l_new_cusnum := ACCOUNT2.ins_cus(p_err => l_err, CUS_REC => l_cus_rec);
+
+      IF l_new_cusnum IS NULL OR l_new_cusnum <= 0 THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_CLIENT_CREATE_FAILED',
+            p_info => 'Не удалось завести клиента в АБС: ' || NVL(l_err, 'неизвестная ошибка ACCOUNT2.ins_cus')
+         );
+      END IF;
+
+      p_icusnum := l_new_cusnum;
+      p_log.info(
+         p_message_text => 'Заведён новый клиент в АБС: icusnum=' || p_icusnum,
+         p_action_code  => 'client_create'
+      );
+      RETURN success_Result('MI_0202_CLIENT_CREATED', 'Заведён новый клиент: ' || p_icusnum);
+
+   END resolve_Or_Create_Customer;
+
+   /*
+      Дополнительные проверки клиента по пользовательским справочникам через ФПЗ.
+      При непрохождении формируется отказ от заведения продукта с указанием причины.
+   */
+   FUNCTION run_Additional_Dict_Check (
+      p_itm_id         IN MI_0202.ITM_ID%TYPE,
+      p_icusnum        IN CUS.ICUSNUM%TYPE,
+      p_agreement_type IN MI_0202.AGREEMENT_TYPE%TYPE,
+      p_log            IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_fps_res VARCHAR2(4000);
+   BEGIN
+      BEGIN
+         l_fps_res := AC.Get_Value2(
+            cDefint  => cFps_Dict_Check,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_itm_id),
+               TO_CHAR(p_icusnum),
+               NVL(p_agreement_type, '')
+            ),
+            iMaxLen  => 3999
+         );
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Dict_Check || ' не настроена ? доп. проверка по справочникам пропущена',
+                  p_action_code  => 'dict_check'
+               );
+               RETURN success_Result('MI_0202_DICT_CHECK_SKIPPED', 'ФПЗ доп. проверки не настроена');
+            END IF;
+
+            RETURN failure_Result(
+               p_code    => 'MI_0202_DICT_FPS_ERROR',
+               p_info    => 'Ошибка вызова ФПЗ доп. проверки: ' || SQLERRM,
+               p_details => TO_CLOB(SQLERRM)
+            );
+      END;
+
+      l_fps_res := TRIM(l_fps_res);
+
+      -- Если вернулось пусто или 'OK' ? проверка пройдена
+      IF l_fps_res IS NULL OR UPPER(SUBSTR(l_fps_res, 1, 2)) IN ('OK', 'ОК') THEN
+         p_log.info(
+            p_message_text => 'Дополнительная проверка по справочникам пройдена',
+            p_action_code  => 'dict_check'
+         );
+         RETURN success_Result('MI_0202_DICT_CHECK_OK', NVL(l_fps_res, 'OK'));
+      END IF;
+
+      -- Иначе возвращаем отказ с причиной, указанной в ФПЗ
+      p_log.info(
+         p_message_text => 'Отказ по результатам доп. проверки: ' || l_fps_res,
+         p_action_code  => 'dict_check'
+      );
+
+      RETURN failure_Result(
+         p_code => 'MI_0202_DICT_CHECK_REJECTED',
+         p_info => l_fps_res
+      );
+   END run_Additional_Dict_Check;
+
+   /*
+      Общая постобработка открытого счёта/вклада:
+      - Простановка КИГ (через MIEDO.202.ACC.KIG или по умолчанию 3/194 + 3/192 или 3/193)
+      - Привязка тарифной схемы РКО (при наличии l_schema_id)
+      - Привязка тарифов через MIEDO.202.ACC.TARIFF
+      - Привязка отчётов через MIEDO.202.ACC.REPORT
+   */
+   FUNCTION apply_Account_Kig_Trf_Rprt (
+      p_item        IN MI_0202%ROWTYPE,
+      p_icusnum     IN CUS.ICUSNUM%TYPE,
+      p_acc         IN ACC.CACCACC%TYPE,
+      p_cur         IN ACC.CACCCUR%TYPE,
+      p_rezerv      IN NUMBER,
+      p_default_grp IN NUMBER, -- 192 (Соц. счёт) или 193 (Соц. вклад)
+      p_schema_id   IN NUMBER,
+      p_tariff_id   IN VARCHAR2,
+      p_report_id   IN VARCHAR2,
+      p_log         IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_acc_kig_str VARCHAR2(4000);
+      l_use_def_kig BOOLEAN := FALSE;
+      l_kig_err     VARCHAR2(1000);
+      l_post_res    VARCHAR2(4000);
+   BEGIN
+      -- 1. Простановка КИГ на счёт (через ФПЗ MIEDO.202.ACC.KIG или по умолчанию)
+      BEGIN
+         l_acc_kig_str := AC.Get_Value2(
+            cDefint  => cFps_Acc_Kig,
+            tabParam => AC.T_TabParameter(
+               p_acc,
+               p_cur,
+               TO_CHAR(p_icusnum),
+               TO_CHAR(p_item.ITM_ID),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               TO_CHAR(p_rezerv)
+            )
+         );
+
+         IF l_acc_kig_str IS NULL OR TRIM(l_acc_kig_str) IS NULL THEN
+            l_use_def_kig := TRUE;
+         ELSE
+            l_kig_err := apply_Kig_String(
+               p_kig_str => l_acc_kig_str,
+               p_target  => 'ACC',
+               p_acc     => p_acc,
+               p_cur     => p_cur
+            );
+            IF l_kig_err IS NOT NULL THEN
+               RETURN failure_Result(
+                  p_code => 'MI_0202_ACC_KIG_FAILED',
+                  p_info => l_kig_err
+               );
+            END IF;
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               l_use_def_kig := TRUE;
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Kig || ' не настроена ? проставляем КИГ по умолчанию',
+                  p_action_code  => 'acc_kig'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_ACC_KIG_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ КИГ счёта: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      -- Fallback по умолчанию (если ФПЗ не настроена или вернула пустоту)
+      IF l_use_def_kig THEN
+         l_kig_err := ACCOUNT2.ins_acc_catnum(
+            pAcc => p_acc,
+            pCur => p_cur,
+            pCat => cCat_Account,
+            pGrp => p_default_grp
+         );
+         IF l_kig_err IS NOT NULL THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_KIG_PRODUCT_FAILED',
+               p_info => 'Ошибка простановки КИГ ' || cCat_Account || '/' || p_default_grp || ': ' || l_kig_err
+            );
+         END IF;
+      END IF;
+
+      -- Гарантируем наличие КИГ 3/194 при заведении счёта в состоянии ?Зарезервирован?
+      IF p_rezerv = 1 THEN
+         l_kig_err := ACCOUNT2.ins_acc_catnum(
+            pAcc => p_acc,
+            pCur => p_cur,
+            pCat => cCat_Account,
+            pGrp => cGrp_Auto_Open
+         );
+         IF l_kig_err IS NOT NULL THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_KIG_194_FAILED',
+               p_info => 'Ошибка простановки КИГ 3/194: ' || l_kig_err
+            );
+         END IF;
+      END IF;
+
+      -- 2. Если из ФПЗ MIEDO.202.ACC.PARAMS передан ID тарифной схемы РКО ? привязываем её
+      IF p_schema_id IS NOT NULL THEN
+         ACCOUNT2.Parse_RKO_Schema(
+            p_account  => p_acc,
+            p_currency => p_cur,
+            p_schema   => p_schema_id
+         );
+      END IF;
+
+      -- 3. Привязка тарифов через ФПЗ MIEDO.202.ACC.TARIFF
+      BEGIN
+         l_post_res := AC.Get_Value2(
+            cDefint  => cFps_Acc_Tariff,
+            tabParam => AC.T_TabParameter(
+               p_acc,
+               p_cur,
+               TO_CHAR(p_icusnum),
+               TO_CHAR(p_item.ITM_ID),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(p_tariff_id, '')
+            )
+         );
+
+         IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_TARIFF_REJECTED',
+               p_info => 'Ошибка привязки тарифа: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+            );
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Tariff || ' не настроена ? привязка тарифа через ФПЗ пропущена',
+                  p_action_code  => 'acc_tariff'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_TARIFF_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ привязки тарифа: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      -- 4. Привязка отчёта через ФПЗ MIEDO.202.ACC.REPORT
+      BEGIN
+         l_post_res := AC.Get_Value2(
+            cDefint  => cFps_Acc_Report,
+            tabParam => AC.T_TabParameter(
+               p_acc,
+               p_cur,
+               TO_CHAR(p_icusnum),
+               TO_CHAR(p_item.ITM_ID),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(p_report_id, '')
+            )
+         );
+
+         IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_REPORT_REJECTED',
+               p_info => 'Ошибка привязки отчёта: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+            );
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Report || ' не настроена ? привязка отчёта через ФПЗ пропущена',
+                  p_action_code  => 'acc_report'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_REPORT_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ привязки отчёта: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      RETURN success_Result(
+         p_code => 'MI_0202_ACC_POST_OK',
+         p_info => 'OK'
+      );
+   END apply_Account_Kig_Trf_Rprt;
+
+   /*
+      Ветка 1: Открытие (резервирование) социального счёта (КИГ 3/192 + 3/194)
+   */
+   FUNCTION open_Social_Account (
+      p_item        IN  MI_0202%ROWTYPE,
+      p_person      IN  MI_PERSON%ROWTYPE,
+      p_icusnum     IN  CUS.ICUSNUM%TYPE,
+      p_account     OUT ACC.CACCACC%TYPE,
+      p_currency    OUT ACC.CACCCUR%TYPE,
+      p_log         IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_params_json  VARCHAR2(4000);
+      l_bs2          NUMBER;
+      l_cur          VARCHAR2(3);
+      l_otd          NUMBER;
+      l_mask_id      NUMBER;
+      l_rezerv       NUMBER;
+      l_acc_name     VARCHAR2(250);
+      l_schema_id    NUMBER;
+      l_tariff_id    VARCHAR2(100);
+      l_report_id    VARCHAR2(100);
+      l_acc          ACC.CACCACC%TYPE;
+      l_err          VARCHAR2(4000);
+      l_ok           BOOLEAN;
+   BEGIN
+      p_account  := NULL;
+      p_currency := NULL;
+
+      -- 1. Читаем параметры счёта из ФПЗ MIEDO.202.ACC.PARAMS
+      BEGIN
+         l_params_json := AC.Get_Value2(
+            cDefint  => cFps_Acc_Params,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_item.ITM_ID),
+               TO_CHAR(p_icusnum),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(p_item.KIND, '')
+            ),
+            iMaxLen  => 3999
+         );
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               l_params_json := NULL;
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? берём параметры счёта из настроек РМ (MI_prp)',
+                  p_action_code  => 'acc_params'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_ACC_PARAMS_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ параметров счёта: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      IF l_params_json IS NOT NULL AND is_Json_Object(TO_CLOB(l_params_json)) THEN
+         SELECT JSON_VALUE(l_params_json, '$.bs2'       RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.cur'       RETURNING VARCHAR2(3) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.otd'       RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.mask_id'   RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.rezerv'    RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.name'      RETURNING VARCHAR2(250) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.schema_id' RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.tariff_id' RETURNING VARCHAR2(100) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.report_id' RETURNING VARCHAR2(100) NULL ON ERROR)
+           INTO l_bs2, l_cur, l_otd, l_mask_id, l_rezerv, l_acc_name, l_schema_id, l_tariff_id, l_report_id
+           FROM dual;
+      END IF;
+
+      l_bs2     := NVL(l_bs2,     TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_BS2', '40817'), '')));
+      l_mask_id := NVL(l_mask_id, TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_MASK', ''), '')));
+      l_cur     := NVL(l_cur,     NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_CUR', 'RUR'), ''), 'RUR'));
+      l_otd     := NVL(l_otd,     TO_NUMBER(NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_OTD', '0'), ''), '0')));
+      l_rezerv  := NVL(l_rezerv,  TO_NUMBER(NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_REZERV', '1'), ''), '1')));
+
+      IF l_acc_name IS NULL THEN
+         l_acc_name := 'Социальный счет ' ||
+            TRIM(p_person.LAST_NAME || ' ' || p_person.FIRST_NAME || ' ' || p_person.MIDDLE_NAME);
+      END IF;
+
+      -- 2. Открытие (резервирование) социального счёта через ACCOUNT2.ins_account
+      ACCOUNT2.set_gac_cnt;
+
+      l_ok := ACCOUNT2.ins_account(
+         p_account   => l_acc,
+         p_currency  => l_cur,
+         p_customer  => p_icusnum,
+         p_bs2       => l_bs2,
+         p_prizn     => 'О',
+         p_dopen     => TRUNC(SYSDATE),
+         p_otd       => l_otd,
+         p_name      => l_acc_name,
+         p_mask_id   => l_mask_id,
+         p_err       => l_err,
+         p_rezerv    => l_rezerv
+      );
+
+      IF NOT l_ok OR l_acc IS NULL THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_ACC_CREATE_FAILED',
+            p_info => 'Не удалось завести социальный счёт: ' || NVL(l_err, 'ошибка ACCOUNT2.ins_account')
+         );
+      END IF;
+
+      p_account  := l_acc;
+      p_currency := l_cur;
+
+      p_log.info(
+         p_message_text => 'Социальный счёт заведён: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
+         p_action_code  => 'acc_create'
+      );
+
+      -- Простановка доп. атрибута клиента 829 = '1' (1 - ДА)
+      DECLARE
+         l_attr_res MI_ResultCtx.exec_Result_t;
+      BEGIN
+         l_attr_res := set_Client_Social_Attr(p_icusnum => p_icusnum, p_log => p_log);
+         IF MI_ResultCtx.is_Failed(l_attr_res) THEN
+            RETURN l_attr_res;
+         END IF;
+      END;
+
+      -- 3. Простановка КИГ (3/192 + 3/194), тарифов и отчётов
+      RETURN apply_Account_Kig_Trf_Rprt(
+         p_item        => p_item,
+         p_icusnum     => p_icusnum,
+         p_acc         => l_acc,
+         p_cur         => l_cur,
+         p_rezerv      => l_rezerv,
+         p_default_grp => cGrp_Soc_Account,
+         p_schema_id   => l_schema_id,
+         p_tariff_id   => l_tariff_id,
+         p_report_id   => l_report_id,
+         p_log         => p_log
+      );
+   END open_Social_Account;
+
+   /*
+      Ветка 2: Открытие социального вклада (создание договора через dj_api.Create_Social_Dog + КИГ 3/193 + 3/194)
+   */
+   FUNCTION open_Social_Deposit (
+      p_item        IN  MI_0202%ROWTYPE,
+      p_icusnum     IN  CUS.ICUSNUM%TYPE,
+      p_account     OUT ACC.CACCACC%TYPE,
+      p_currency    OUT ACC.CACCCUR%TYPE,
+      p_log         IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_params_json  VARCHAR2(4000);
+      l_schema_id    NUMBER;
+      l_tariff_id    VARCHAR2(100);
+      l_report_id    VARCHAR2(100);
+      l_acc_prc_out  ACC.CACCACC%TYPE;
+
+      l_dog_id       NUMBER;
+      l_dog_err      VARCHAR2(4000);
+      l_acc          ACC.CACCACC%TYPE;
+      l_cur          ACC.CACCCUR%TYPE;
+      l_rezerv_fact  NUMBER;
+   BEGIN
+      p_account  := NULL;
+      p_currency := NULL;
+
+      -- 1. Читаем доп. параметры из ФПЗ MIEDO.202.ACC.PARAMS (если настроена)
+      BEGIN
+         l_params_json := AC.Get_Value2(
+            cDefint  => cFps_Acc_Params,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_item.ITM_ID),
+               TO_CHAR(p_icusnum),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(p_item.KIND, '')
+            ),
+            iMaxLen  => 3999
+         );
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               l_params_json := NULL;
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? используем параметры договора по умолчанию',
+                  p_action_code  => 'acc_params'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_ACC_PARAMS_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ параметров вклада: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      IF l_params_json IS NOT NULL AND is_Json_Object(TO_CLOB(l_params_json)) THEN
+         SELECT JSON_VALUE(l_params_json, '$.schema_id'   RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.tariff_id'   RETURNING VARCHAR2(100) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.report_id'   RETURNING VARCHAR2(100) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.acc_prc_out' RETURNING VARCHAR2(30) NULL ON ERROR)
+           INTO l_schema_id, l_tariff_id, l_report_id, l_acc_prc_out
+           FROM dual;
+      END IF;
+
+      -- 2. Создание договора социального вклада и открытие счёта через dj_api.Create_Social_Dog
+      l_dog_id := dj_api.Create_Social_Dog(
+         pCusId     => p_icusnum,
+         pDat       => TRUNC(SYSDATE),
+         rErrMsg    => l_dog_err,
+         pAccPrcOut => l_acc_prc_out
+      );
+
+      IF l_dog_id IS NULL OR l_dog_id < 0 THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_DEPOSIT_DOG_FAILED',
+            p_info => NVL(l_dog_err, 'Ошибка создания договора социального вклада в dj_api.Create_Social_Dog')
+         );
+      END IF;
+
+      p_log.info(
+         p_message_text => 'Создан договор социального вклада: dog_id=' || l_dog_id,
+         p_action_code  => 'deposit_dog_create'
+      );
+
+      -- 3. Получаем депозитный счёт, открытый при создании договора в QDG
+      BEGIN
+         SELECT q.CQDGACC, q.CQDGCUR
+           INTO l_acc, l_cur
+           FROM QDG q
+          WHERE q.IQDGIDENT = l_dog_id;
+      EXCEPTION
+         WHEN OTHERS THEN
+            l_acc := NULL;
+      END;
+
+      IF l_acc IS NULL THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_DEPOSIT_ACC_NOT_FOUND',
+            p_info => 'Договор социального вклада ' || l_dog_id || ' создан, но не найден открытый счёт в QDG'
+         );
+      END IF;
+
+      -- Читаем фактический признак резервирования открытого счёта из ACC
+      BEGIN
+         SELECT NVL(IACCREZERV, 1)
+           INTO l_rezerv_fact
+           FROM ACC
+          WHERE CACCACC = l_acc
+            AND CACCCUR = l_cur;
+      EXCEPTION
+         WHEN OTHERS THEN
+            l_rezerv_fact := 1;
+      END;
+
+      p_account  := l_acc;
+      p_currency := l_cur;
+
+      p_log.info(
+         p_message_text => 'Счёт социального вклада: ' || l_acc || '/' || l_cur || ' (dog_id=' || l_dog_id || ', rezerv=' || l_rezerv_fact || ')',
+         p_action_code  => 'deposit_acc_create'
+      );
+
+      -- Простановка доп. атрибута клиента 829 = '1' (1 - ДА)
+      DECLARE
+         l_attr_res MI_ResultCtx.exec_Result_t;
+      BEGIN
+         l_attr_res := set_Client_Social_Attr(p_icusnum => p_icusnum, p_log => p_log);
+         IF MI_ResultCtx.is_Failed(l_attr_res) THEN
+            RETURN l_attr_res;
+         END IF;
+      END;
+
+      -- 4. Простановка КИГ (3/193 + 3/194), тарифов и отчётов
+      RETURN apply_Account_Kig_Trf_Rprt(
+         p_item        => p_item,
+         p_icusnum     => p_icusnum,
+         p_acc         => l_acc,
+         p_cur         => l_cur,
+         p_rezerv      => l_rezerv_fact,
+         p_default_grp => cGrp_Soc_Deposit,
+         p_schema_id   => l_schema_id,
+         p_tariff_id   => l_tariff_id,
+         p_report_id   => l_report_id,
+         p_log         => p_log
+      );
+   END open_Social_Deposit;
+
+
+   /*
+      - Получение параметров счёта/вклада из ФПЗ MIEDO.202.ACC.PARAMS (или настроек)
+      - Заведение зарезервированного счёта (ACCOUNT2.ins_account, p_rezerv => 1)
+      - Простановка КИГ: 3/194 (при резервировании) + 3/192 (Соц. счёт) или 3/193 (Соц. вклад)
+      - Привязка тарифов и отчётов по умолчанию через ФПЗ MIEDO.202.ACC.TARIFF и MIEDO.202.ACC.REPORT
+   */
+   /*
+   FUNCTION open_Social_Product (
+      p_item        IN  MI_0202%ROWTYPE,
+      p_person      IN  MI_PERSON%ROWTYPE,
+      p_icusnum     IN  CUS.ICUSNUM%TYPE,
+      p_account     OUT ACC.CACCACC%TYPE,
+      p_currency    OUT ACC.CACCCUR%TYPE,
+      p_log         IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_params_json  VARCHAR2(4000);
+      l_is_deposit   BOOLEAN;
+      l_bs2          NUMBER;
+      l_cur          VARCHAR2(3);
+      l_otd          NUMBER;
+      l_mask_id      NUMBER;
+      l_rezerv       NUMBER;
+      l_acc_name     VARCHAR2(250);
+      l_schema_id    NUMBER;
+      l_tariff_id    VARCHAR2(100);
+      l_report_id    VARCHAR2(100);
+      l_acc          ACC.CACCACC%TYPE;
+      l_err          VARCHAR2(4000);
+      l_ok           BOOLEAN;
+      l_kig_err      VARCHAR2(1000);
+      l_post_res     VARCHAR2(4000);
+      l_product_grp  NUMBER;
+   BEGIN
+      p_account  := NULL;
+      p_currency := NULL;
+
+      -- Определяем тип продукта (вклад или счёт)
+      l_is_deposit := (
+         INSTR(LOWER(NVL(p_item.AGREEMENT_TYPE, '')), 'вклад') > 0 OR
+         INSTR(LOWER(NVL(p_item.AGREEMENT_TYPE, '')), 'deposit') > 0
+      );
+
+      -- 1. Читаем параметры продукта из ФПЗ MIEDO.202.ACC.PARAMS (ожидаем JSON)
+      BEGIN
+         l_params_json := AC.Get_Value2(
+            cDefint  => cFps_Acc_Params,
+            tabParam => AC.T_TabParameter(
+               TO_CHAR(p_item.ITM_ID),
+               TO_CHAR(p_icusnum),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(p_item.KIND, '')
+            ),
+            iMaxLen  => 3999
+         );
+         g_has_acc_params := TRUE;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               g_has_acc_params := FALSE;
+               l_params_json    := NULL;
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? берём параметры из настроек РМ (MI_prp)',
+                  p_action_code  => 'acc_params'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_ACC_PARAMS_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ параметров счёта: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      -- Разбор JSON из ФПЗ (если вернулся валидный JSON)
+      IF l_params_json IS NOT NULL AND is_Json_Object(TO_CLOB(l_params_json)) THEN
+         SELECT JSON_VALUE(l_params_json, '$.bs2'       RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.cur'       RETURNING VARCHAR2(3) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.otd'       RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.mask_id'   RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.rezerv'    RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.name'      RETURNING VARCHAR2(250) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.schema_id' RETURNING NUMBER NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.tariff_id' RETURNING VARCHAR2(100) NULL ON ERROR),
+                JSON_VALUE(l_params_json, '$.report_id' RETURNING VARCHAR2(100) NULL ON ERROR)
+           INTO l_bs2, l_cur, l_otd, l_mask_id, l_rezerv, l_acc_name, l_schema_id, l_tariff_id, l_report_id
+           FROM dual;
+      END IF;
+
+      -- Fallback на настройки (MI_prp), если параметры не заданы через ФПЗ
+      IF l_bs2 IS NULL THEN
+         IF l_is_deposit THEN
+            l_bs2 := TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_DEP_BS2', '42301'), ''));
+         ELSE
+            l_bs2 := TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_BS2', '40817'), ''));
+         END IF;
+      END IF;
+
+      IF l_mask_id IS NULL THEN
+         IF l_is_deposit THEN
+            l_mask_id := TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_DEP_MASK', ''), ''));
+         ELSE
+            l_mask_id := TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_MASK', ''), ''));
+         END IF;
+      END IF;
+
+      l_cur    := NVL(l_cur,    NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_CUR', 'RUR'), ''), 'RUR'));
+      l_otd    := NVL(l_otd,    TO_NUMBER(NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_OTD', '0'), ''), '0')));
+      l_rezerv := NVL(l_rezerv, TO_NUMBER(NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_REZERV', '1'), ''), '1')));
+
+      IF l_acc_name IS NULL THEN
+         l_acc_name :=
+            CASE WHEN l_is_deposit THEN 'Социальный вклад ' ELSE 'Социальный счет ' END ||
+            TRIM(p_person.LAST_NAME || ' ' || p_person.FIRST_NAME || ' ' || p_person.MIDDLE_NAME);
+      END IF;
+
+      -- 2. Открытие (резервирование) счёта/вклада через ACCOUNT2.ins_account
+      ACCOUNT2.set_gac_cnt;
+
+      l_ok := ACCOUNT2.ins_account(
+         p_account   => l_acc,
+         p_currency  => l_cur,
+         p_customer  => p_icusnum,
+         p_bs2       => l_bs2,
+         p_prizn     => 'О',
+         p_dopen     => TRUNC(SYSDATE),
+         p_otd       => l_otd,
+         p_name      => l_acc_name,
+         p_mask_id   => l_mask_id,
+         p_err       => l_err,
+         p_rezerv    => l_rezerv
+      );
+
+      IF NOT l_ok OR l_acc IS NULL THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_ACC_CREATE_FAILED',
+            p_info => 'Не удалось завести счёт/вклад: ' || NVL(l_err, 'ошибка ACCOUNT2.ins_account')
+         );
+      END IF;
+
+      p_account  := l_acc;
+      p_currency := l_cur;
+
+      p_log.info(
+         p_message_text => 'Счёт заведён: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
+         p_action_code  => 'acc_create'
+      );
+
+      -- 3. Пункт 3 ТЗ: Простановка КИГ на счёт (через ФПЗ MIEDO.202.ACC.KIG или по умолчанию)
+      DECLARE
+         l_acc_kig_str  VARCHAR2(4000);
+         l_use_def_kig  BOOLEAN := FALSE;
+      BEGIN
+         BEGIN
+            l_acc_kig_str := AC.Get_Value2(
+               cDefint  => cFps_Acc_Kig,
+               tabParam => AC.T_TabParameter(
+                  l_acc,
+                  l_cur,
+                  TO_CHAR(p_icusnum),
+                  TO_CHAR(p_item.ITM_ID),
+                  NVL(p_item.AGREEMENT_TYPE, ''),
+                  TO_CHAR(l_rezerv)
+               )
+            );
+
+            IF l_acc_kig_str IS NULL OR TRIM(l_acc_kig_str) IS NULL THEN
+               l_use_def_kig := TRUE;
+            ELSE
+               l_kig_err := apply_Kig_String(
+                  p_kig_str => l_acc_kig_str,
+                  p_target  => 'ACC',
+                  p_acc     => l_acc,
+                  p_cur     => l_cur
+               );
+               IF l_kig_err IS NOT NULL THEN
+                  RETURN failure_Result(
+                     p_code => 'MI_0202_ACC_KIG_FAILED',
+                     p_info => l_kig_err
+                  );
+               END IF;
+            END IF;
+         EXCEPTION
+            WHEN OTHERS THEN
+               IF is_Fps_Missing_Err(SQLERRM) THEN
+                  l_use_def_kig := TRUE;
+                  p_log.info(
+                     p_message_text => 'ФПЗ ' || cFps_Acc_Kig || ' не настроена ? проставляем КИГ по умолчанию',
+                     p_action_code  => 'acc_kig'
+                  );
+               ELSE
+                  RETURN failure_Result(
+                     p_code    => 'MI_0202_ACC_KIG_FPS_ERROR',
+                     p_info    => 'Ошибка вызова ФПЗ КИГ счёта: ' || SQLERRM,
+                     p_details => TO_CLOB(SQLERRM)
+                  );
+               END IF;
+         END;
+
+         -- Fallback по умолчанию, если ФПЗ MIEDO.202.ACC.KIG не настроена
+         IF l_use_def_kig THEN
+            IF l_rezerv = 1 THEN
+               l_kig_err := ACCOUNT2.ins_acc_catnum(
+                  pAcc => l_acc,
+                  pCur => l_cur,
+                  pCat => cCat_Account,
+                  pGrp => cGrp_Auto_Open
+               );
+               IF l_kig_err IS NOT NULL THEN
+                  RETURN failure_Result(
+                     p_code => 'MI_0202_KIG_194_FAILED',
+                     p_info => 'Ошибка простановки КИГ 3/194: ' || l_kig_err
+                  );
+               END IF;
+            END IF;
+
+            l_product_grp := CASE WHEN l_is_deposit THEN cGrp_Soc_Deposit ELSE cGrp_Soc_Account END;
+
+            l_kig_err := ACCOUNT2.ins_acc_catnum(
+               pAcc => l_acc,
+               pCur => l_cur,
+               pCat => cCat_Account,
+               pGrp => l_product_grp
+            );
+            IF l_kig_err IS NOT NULL THEN
+               RETURN failure_Result(
+                  p_code => 'MI_0202_KIG_PRODUCT_FAILED',
+                  p_info => 'Ошибка простановки КИГ ' || cCat_Account || '/' || l_product_grp || ': ' || l_kig_err
+               );
+            END IF;
+         END IF;
+
+         -- Гарантируем наличие КИГ 3/194 при заведении счёта в состоянии ?Зарезервирован?
+         IF l_rezerv = 1 THEN
+            l_kig_err := ACCOUNT2.ins_acc_catnum(
+               pAcc => l_acc,
+               pCur => l_cur,
+               pCat => cCat_Account,
+               pGrp => cGrp_Auto_Open
+            );
+            IF l_kig_err IS NOT NULL THEN
+               RETURN failure_Result(
+                  p_code => 'MI_0202_KIG_194_FAILED',
+                  p_info => 'Ошибка простановки КИГ 3/194: ' || l_kig_err
+               );
+            END IF;
+         END IF;
+      END;
+
+      -- Если из ФПЗ MIEDO.202.ACC.PARAMS передан ID тарифной схемы РКО ? привязываем её
+      IF l_schema_id IS NOT NULL THEN
+         ACCOUNT2.Parse_RKO_Schema(
+            p_account  => l_acc,
+            p_currency => l_cur,
+            p_schema   => l_schema_id
+         );
+      END IF;
+
+      -- 4. Пункт 4 ТЗ: Привязка тарифов к социальному счёту через ФПЗ MIEDO.202.ACC.TARIFF
+      BEGIN
+         l_post_res := AC.Get_Value2(
+            cDefint  => cFps_Acc_Tariff,
+            tabParam => AC.T_TabParameter(
+               l_acc,
+               l_cur,
+               TO_CHAR(p_icusnum),
+               TO_CHAR(p_item.ITM_ID),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(l_tariff_id, '')
+            )
+         );
+
+         IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_TARIFF_REJECTED',
+               p_info => 'Ошибка привязки тарифа: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+            );
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'ФПЗ ' || cFps_Acc_Tariff || ' не настроена ? привязка тарифа через ФПЗ пропущена',
+                  p_action_code  => 'acc_tariff'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_TARIFF_FPS_ERROR',
+                  p_info    => 'Ошибка вызова ФПЗ привязки тарифа: ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      -- 5. Пункт 5 ТЗ: Привязка отчёта к социальному счёту через ФПЗ MIEDO.202.ACC.REPORT
+      BEGIN
+         l_post_res := AC.Get_Value2(
+            cDefint  => cFps_Acc_Report,
+            tabParam => AC.T_TabParameter(
+               l_acc,
+               l_cur,
+               TO_CHAR(p_icusnum),
+               TO_CHAR(p_item.ITM_ID),
+               NVL(p_item.AGREEMENT_TYPE, ''),
+               NVL(l_report_id, '')
+            )
+         );
+
+         IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
+            RETURN failure_Result(
+               p_code => 'MI_0202_REPORT_REJECTED',
+               p_info => 'Ошибка привязки отчёта: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+            );
+         END IF;
+      EXCEPTION
+      WHEN OTHERS THEN
+         IF is_Fps_Missing_Err(SQLERRM) THEN
+            p_log.info(
+               p_message_text => 'ФПЗ ' || cFps_Acc_Report || ' не настроена ? привязка отчёта через ФПЗ пропущена',
+               p_action_code  => 'acc_report'
+            );
+         ELSE
+            RETURN failure_Result(
+               p_code    => 'MI_0202_REPORT_FPS_ERROR',
+               p_info    => 'Ошибка вызова ФПЗ привязки отчёта: ' || SQLERRM,
+               p_details => TO_CLOB(SQLERRM)
+            );
+         END IF;
+      END;
+
+      RETURN success_Result(
+         p_code => 'MI_0202_ACC_OPENED',
+         p_info => 'Открыт счёт ' || l_acc || '/' || l_cur
+      );
+   END open_Social_Product;
+   */
+
+   /*
+      Полный цикл обработки заявления 0202:
+      1. Проверка вида договора (счёт или вклад)
+      2. Проверка / поиск / создание клиента в АБС и привязка icusnum
+      3. Проверка отсутствия у клиента второго счёта/вклада с той же категорией (3/192 или 3/193)
+      4. Дополнительные проверки по справочникам
+      5. Вилка: открытие социального счёта (open_Social_Account) или социального вклада (open_Social_Deposit)
+      6. Вызов финальной ФПЗ MIEDO.202.CHECK (если настроена)
+   */
+   FUNCTION process_Social_Account_Request (
+      p_itm_id IN MI_0202.ITM_ID%TYPE,
+      p_log    IN OUT NOCOPY MI_Logger_T
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      l_item         MI_0202%ROWTYPE;
+      l_person       MI_PERSON%ROWTYPE;
+      l_links        P2A_Row_List_t;
+      l_addresses    Address_Row_List_t;
+
+      l_agr_lower    VARCHAR2(200);
+      l_product_type VARCHAR2(20); -- 'ACCOUNT' или 'DEPOSIT'
+      l_target_grp   NUMBER;
+      l_dup_cnt      NUMBER;
+
+      l_step_res     MI_ResultCtx.exec_Result_t;
+      l_icusnum      CUS.ICUSNUM%TYPE;
+      l_account      ACC.CACCACC%TYPE;
+      l_currency     ACC.CACCCUR%TYPE;
+      l_fps_result   VARCHAR2(4000);
+   BEGIN
+      get_Item_Row(
+         p_itm_id    => p_itm_id,
+         p_item      => l_item,
+         p_person    => l_person,
+         p_links     => l_links,
+         p_addresses => l_addresses
+      );
+
+      -- Шаг 1: Определяем и валидируем тип продукта в заявке (либо счёт, либо вклад)
+      l_agr_lower := LOWER(TRIM(NVL(l_item.AGREEMENT_TYPE, '')));
+
+      IF INSTR(l_agr_lower, 'вклад') > 0 OR INSTR(l_agr_lower, 'deposit') > 0 THEN
+         l_product_type := 'DEPOSIT';
+         l_target_grp   := cGrp_Soc_Deposit; -- 193
+      ELSIF INSTR(l_agr_lower, 'счет') > 0 OR INSTR(l_agr_lower, 'счёт') > 0 OR INSTR(l_agr_lower, 'account') > 0 THEN
+         l_product_type := 'ACCOUNT';
+         l_target_grp   := cGrp_Soc_Account; -- 192
+      ELSE
+         RETURN failure_Result(
+            p_code => 'MI_0202_UNKNOWN_PRODUCT_TYPE',
+            p_info => 'Не удалось однозначно определить продукт (социальный счёт или вклад): ' || NVL(l_item.AGREEMENT_TYPE, 'не указан')
+         );
+      END IF;
+
+      -- Шаг 2: Поиск или заведение клиента
+      l_step_res := resolve_Or_Create_Customer(
+         p_itm_id         => p_itm_id,
+         p_person         => l_person,
+         p_links          => l_links,
+         p_addresses      => l_addresses,
+         p_agreement_type => l_item.AGREEMENT_TYPE,
+         p_icusnum        => l_icusnum,
+         p_log            => p_log
+      );
+
+      IF MI_ResultCtx.is_Failed(l_step_res) THEN
+         RETURN l_step_res;
+      END IF;
+
+      -- Фиксируем привязку клиента АБС в MI_0202 и MI_PERSON
+      UPDATE MI_0202
+         SET ICUSNUM = l_icusnum
+       WHERE ITM_ID  = p_itm_id;
+
+      IF l_person.PERSON_ID IS NOT NULL AND l_person.ICUSNUM IS NULL THEN
+         UPDATE MI_PERSON
+            SET ICUSNUM   = l_icusnum
+          WHERE PERSON_ID = l_person.PERSON_ID;
+      END IF;
+
+      -- Шаг 3: Проверка отсутствия у клиента второго счёта/вклада с той же категорией (3/192 или 3/193)
+      SELECT COUNT(1)
+        INTO l_dup_cnt
+        FROM ACC a
+        JOIN GAC g
+          ON g.CGACACC = a.CACCACC
+         AND g.CGACCUR = a.CACCCUR
+       WHERE a.IACCCUS = l_icusnum
+         AND a.CACCPRIZN IN ('О', 'З')
+         AND g.IGACCAT = cCat_Account
+         AND g.IGACNUM = l_target_grp;
+
+      IF l_dup_cnt > 0 THEN
+         p_log.info(
+            p_message_text => 'Отказ: у клиента ' || l_icusnum || ' уже есть продукт категории ' || cCat_Account || '/' || l_target_grp,
+            p_action_code  => 'duplicate_check'
+         );
+         RETURN failure_Result(
+            p_code => 'MI_0202_DUPLICATE_PRODUCT',
+            p_info => 'У клиента уже имеется действующий или зарезервированный ' ||
+                      CASE WHEN l_product_type = 'DEPOSIT' THEN 'социальный вклад' ELSE 'социальный счёт' END
+         );
+      END IF;
+
+      -- Шаг 4: Дополнительные проверки клиента по справочникам
+      l_step_res := run_Additional_Dict_Check(
+         p_itm_id         => p_itm_id,
+         p_icusnum        => l_icusnum,
+         p_agreement_type => l_item.AGREEMENT_TYPE,
+         p_log            => p_log
+      );
+
+      IF MI_ResultCtx.is_Failed(l_step_res) THEN
+         RETURN l_step_res;
+      END IF;
+
+      -- Шаг 5: Вилка открытия продукта (Социальный счёт или Социальный вклад)
+      IF l_product_type = 'DEPOSIT' THEN
+         l_step_res := open_Social_Deposit(
+            p_item     => l_item,
+            p_icusnum  => l_icusnum,
+            p_account  => l_account,
+            p_currency => l_currency,
+            p_log      => p_log
+         );
+      ELSE
+         l_step_res := open_Social_Account(
+            p_item     => l_item,
+            p_person   => l_person,
+            p_icusnum  => l_icusnum,
+            p_account  => l_account,
+            p_currency => l_currency,
+            p_log      => p_log
+         );
+      END IF;
+
+      IF MI_ResultCtx.is_Failed(l_step_res) THEN
+         RETURN l_step_res;
+      END IF;
+
+      -- Шаг 6: Вызов базовой ФПЗ MIEDO.202.CHECK (если она заведена в справочнике ФПЗ)
+      BEGIN
+         l_fps_result := call_Fps_Check(p_itm_id);
+
+         IF l_fps_result IS NOT NULL AND UPPER(SUBSTR(TRIM(l_fps_result), 1, 2)) NOT IN ('OK', 'ОК') THEN
+            RETURN failure_Result(
+               p_code    => 'MI_0202_FPS_REJECTED',
+               p_info    => l_fps_result,
+               p_details => TO_CLOB('definition=' || cFps_Check)
+            );
+         END IF;
+      EXCEPTION
+         WHEN OTHERS THEN
+            IF is_Fps_Missing_Err(SQLERRM) THEN
+               p_log.info(
+                  p_message_text => 'Базовая ФПЗ ' || cFps_Check || ' не настроена ? шаг пропущен',
+                  p_action_code  => 'fps_check'
+               );
+            ELSE
+               RETURN failure_Result(
+                  p_code    => 'MI_0202_FPS_FAILED',
+                  p_info    => 'Ошибка вызова ФПЗ ' || cFps_Check || ': ' || SQLERRM,
+                  p_details => TO_CLOB(SQLERRM)
+               );
+            END IF;
+      END;
+
+      RETURN success_Result(
+         p_code   => 'MI_0202_APPLIED',
+         p_info   => 'OK; Клиент=' || l_icusnum || '; Счет=' || l_account || '/' || l_currency,
+         p_req_id => l_item.REQ_ID,
+         p_itm_id => p_itm_id
+      );
+   END process_Social_Account_Request;
 
 
    /* */
@@ -1042,9 +2750,9 @@ IS
       l_sqlerrm         VARCHAR2(2000);
 
       l_log             MI_Logger_T := g_log;
-      
+
    BEGIN
-   
+
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -1070,7 +2778,7 @@ IS
       END IF;
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
-      
+
          MI_ResultCtx.export_Jdbc_Result (
             p_result        => l_result,
             p_success_code  => RET_OK,
@@ -1078,9 +2786,9 @@ IS
             p_ret_code      => p_ret_code,
             p_ret_info      => p_ret_info
          );
-         
+
          RETURN;
-         
+
       END IF;
 
       MI_Transaction.create_Savepoint( l_savepoint_name );
@@ -1104,9 +2812,9 @@ IS
                p_info  => 'Не удалось создать MI_REQ для MI_0202',
                p_cause => l_request_result
             );
-            
+
       ELSE
-      
+
          l_req_id :=
             MI_ResultCtx.result_Number (
                p_result => l_request_result,
@@ -1121,7 +2829,7 @@ IS
                   p_cause => l_request_result
                );
          ELSE
-         
+
             l_phase := 'create_item';
 
             l_item_result :=
@@ -1131,7 +2839,7 @@ IS
                );
 
             IF MI_ResultCtx.is_Failed(l_item_result) THEN
-            
+
                l_result :=
                   failure_From_Cause(
                      p_code  => 'MI_0202_ITEM_FAILED',
@@ -1139,7 +2847,7 @@ IS
                      p_cause => l_item_result
                   );
             ELSE
-            
+
                l_itm_id :=
                   MI_ResultCtx.result_Number(
                      p_result => l_item_result,
@@ -1154,25 +2862,15 @@ IS
                         p_cause => l_item_result
                      );
                ELSE
-               
-                  l_phase      := 'fps_check';
-                  l_fps_result := call_Fps_Check(l_itm_id);
 
-                  IF UPPER(SUBSTR(TRIM(l_fps_result), 1, 2)) = 'OK' THEN
-                     l_result :=
-                        success_Result(
-                           p_code   => 'MI_0202_APPLIED',
-                           p_info   => l_fps_result,
-                           p_req_id => l_req_id,
-                           p_itm_id => l_itm_id
-                        );
-                  ELSE
-                     l_result :=
-                        failure_Result(
-                           p_code    => 'MI_0202_FPS_REJECTED',
-                           p_info    => NVL(l_fps_result, 'ФПЗ вернула NULL'),
-                           p_details => TO_CLOB('definition=' || cFps_Check)
-                        );
+                  l_phase  := 'process_social_account';
+                  l_result := process_Social_Account_Request(
+                     p_itm_id => l_itm_id,
+                     p_log    => l_log
+                  );
+
+                  IF MI_ResultCtx.is_Success(l_result) THEN
+                     l_fps_result := l_result.result_info;
                   END IF;
                END IF;
             END IF;
@@ -1202,7 +2900,7 @@ IS
       );
 
       IF MI_ResultCtx.is_Success(l_result) THEN
-      
+
          p_ret_info := l_fps_result;
 
          l_log.context(
@@ -1216,7 +2914,7 @@ IS
             p_message_text => 'MI_0202 request applied',
             p_action_code  => 'apply'
          );
-         
+
       END IF;
 
    EXCEPTION
@@ -1245,7 +2943,7 @@ IS
                   END,
                p_info    =>
                   CASE l_phase
-                     WHEN 'fps_check' THEN 'Ошибка вызова ФПЗ SMEV.202.CHECK'
+                     WHEN 'fps_check' THEN 'Ошибка вызова ФПЗ MIEDO.202.CHECK'
                      ELSE 'Ошибка применения MI_0202 request'
                   END,
                p_details => TO_CLOB('phase=' || l_phase)
@@ -1266,7 +2964,7 @@ IS
             p_action_code  => l_phase,
             p_details_text => TO_CLOB(l_sqlerrm)
          );
-         
+
    END apply_Request;
 
 
@@ -1315,7 +3013,7 @@ IS
        WHERE ITM_ID = p_itm_id;
 
       IF p_item.PERSON_ID IS NOT NULL THEN
-      
+
          SELECT *
            INTO p_person
            FROM MI_PERSON
@@ -1338,9 +3036,9 @@ IS
           WHERE a.PERSON_ID = p_item.PERSON_ID
             AND ad.ITM_ID = p_item.ITM_ID
           ORDER BY a.ADDR_ID, a.ITYPE;
-          
+
       END IF;
-      
+
    END get_Item_Row;
 
 
@@ -1408,7 +3106,7 @@ IS
       END LOOP;
 
       append_Text(p_target, '"');
-      
+
    END append_String_Value;
 
 
@@ -1490,7 +3188,15 @@ IS
    )
    IS
    BEGIN
-      append_String_Field( p_target, p_first, p_name, CASE WHEN p_value IS NULL THEN NULL ELSE TO_CHAR(p_value, 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM') END );
+      append_String_Field(
+         p_target,
+         p_first,
+         p_name,
+         CASE
+            WHEN p_value IS NULL THEN NULL
+            ELSE TO_CHAR(CAST(p_value AS TIMESTAMP WITH TIME ZONE), 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM')
+         END
+      );
    END append_Timestamp_Ltz_Field;
 
 
@@ -1644,7 +3350,7 @@ IS
       l_first      BOOLEAN := TRUE;
       l_address_first BOOLEAN := TRUE;
    BEGIN
-   
+
       get_Item_Row(
          p_itm_id    => p_itm_id,
          p_item      => l_item,
