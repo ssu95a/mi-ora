@@ -21,6 +21,7 @@ DECLARE
    l_received   BLOB;
    l_req_id     MI_REQ.REQ_ID%TYPE;
    l_incoming   MI_0600.ITM_ID%TYPE;
+   l_incoming_604 MI_0600.ITM_ID%TYPE;
    l_incoming_req_id MI_REQ.REQ_ID%TYPE;
    l_outgoing   MI_0600.ITM_ID%TYPE;
    l_message_only MI_0600.ITM_ID%TYPE;
@@ -31,6 +32,7 @@ DECLARE
    l_message_uuid MI_REQ.MESSAGE_UUID%TYPE := MI_Utils.uuid_V7;
    l_bad_uuid MI_REQ.ORIGINAL_REQ_UUID%TYPE := MI_Utils.uuid_V7;
    l_archive_name MI_0600.CZIP_NAME%TYPE := 'SMOKE_' || MI_Utils.uuid_V7 || '.zip';
+   l_archive_name_604 MI_0600.CZIP_NAME%TYPE := 'SMOKE_' || MI_Utils.uuid_V7 || '.zip';
    l_message_archive_name MI_0600.CZIP_NAME%TYPE := 'SMOKE_' || MI_Utils.uuid_V7 || '.zip';
    l_ret_code   NUMBER;
    l_info       VARCHAR2(4000);
@@ -61,7 +63,8 @@ DECLARE
       p_entry_count IN NUMBER DEFAULT 2,
       p_file_names IN SYS.ODCIVARCHAR2LIST DEFAULT SYS.ODCIVARCHAR2LIST('doc.xml'),
       p_expected_code IN NUMBER DEFAULT MI_0600_Api.RET_OK,
-      p_declared_size IN NUMBER DEFAULT NULL
+      p_declared_size IN NUMBER DEFAULT NULL,
+      p_inf_id IN MI_REQ.INF_ID%TYPE DEFAULT 602
    )
       RETURN MI_0600.ITM_ID%TYPE
    IS
@@ -70,7 +73,7 @@ DECLARE
       l_info       VARCHAR2(4000);
    BEGIN
       MI_0600_Inbox_Api.receive_Archive(
-         p_inf_id            => 602,
+         p_inf_id            => p_inf_id,
          p_czip_name         => p_zip_name,
          p_bzip_data         => p_zip,
          p_izip_size         => COALESCE(p_declared_size, DBMS_LOB.getlength(p_zip)),
@@ -125,13 +128,33 @@ BEGIN
    );
    assert_True(l_ret_code = MI_0600_Api.RET_OK, l_info);
 
+   l_incoming_604 := receive_Archive(l_other_zip, l_archive_name_604, p_entry_count => 1, p_inf_id => 604);
+
    -- The outgoing fixture is older, but take_Zip must skip it.
    SELECT MIN(CREATED_AT) INTO l_queue_start FROM MI_0600;
-   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '3' SECOND WHERE ITM_ID = l_outgoing;
-   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '2' SECOND WHERE ITM_ID = l_incoming;
-   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '1' SECOND WHERE ITM_ID = l_message_only;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '4' SECOND WHERE ITM_ID = l_outgoing;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '3' SECOND WHERE ITM_ID = l_incoming;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '2' SECOND WHERE ITM_ID = l_message_only;
+   UPDATE MI_0600 SET CREATED_AT = l_queue_start - INTERVAL '1' SECOND WHERE ITM_ID = l_incoming_604;
 
    SAVEPOINT before_take;
+
+   MI_0600_Api.take_Zip_With_Itm_Id(601, l_taken_id, l_taken_name, l_received);
+   assert_True(l_taken_id IS NULL AND l_taken_name IS NULL AND l_received IS NULL,
+               'filtered take returned an outgoing ZIP');
+   MI_0600_Api.take_Zip_With_Itm_Id(NULL, l_taken_id, l_taken_name, l_received);
+   assert_True(l_taken_id IS NULL AND l_taken_name IS NULL AND l_received IS NULL,
+               'filtered take accepted NULL INF_ID');
+   MI_0600_Api.take_Zip_With_Itm_Id(604, l_taken_id, l_taken_name, l_received);
+   assert_True(l_taken_id = l_incoming_604 AND l_taken_name = l_archive_name_604,
+               'filtered take did not skip older 602 archives');
+   assert_True(DBMS_LOB.compare(l_other_zip, l_received) = 0, 'filtered take changed ZIP bytes');
+   SELECT TAKEN_AT INTO l_taken_at FROM MI_0600 WHERE ITM_ID = l_incoming_604;
+   assert_True(l_taken_at IS NOT NULL, 'filtered take did not set TAKEN_AT');
+
+   ROLLBACK TO before_take;
+   SELECT TAKEN_AT INTO l_taken_after FROM MI_0600 WHERE ITM_ID = l_incoming_604;
+   assert_True(l_taken_after IS NULL, 'rollback left filtered archive claimed');
 
    MI_0600_Api.complete_Zip(l_incoming, l_processed_at);
    assert_True(l_processed_at IS NULL, 'unclaimed archive was completed');

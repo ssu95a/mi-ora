@@ -8,7 +8,7 @@ IS
       Транзакцию завершает вызывающая сторона.
    */
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.4} {19.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.5.0} {25.12.2026} Sulimoff$';
 
 
    RET_FAIL     CONSTANT NUMBER := -1;
@@ -71,6 +71,19 @@ IS
    PROCEDURE take_Zip (
       p_itm_id    OUT MI_0600.ITM_ID%TYPE,
       p_inf_id    OUT MI_REQ.INF_ID%TYPE,
+      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   );
+
+
+   /*
+      Захватывает один входящий ZIP указанного ВС 602, 604 или 612.
+      При отсутствии архива все OUT-параметры равны NULL.
+      Транзакцией управляет вызывающая сторона.
+   */
+   PROCEDURE take_Zip_With_Itm_Id (
+      p_inf_id    IN  MI_REQ.INF_ID%TYPE,
+      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
       p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
       p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
    );
@@ -810,11 +823,13 @@ IS
    END create_Request;
 
 
-   PROCEDURE take_Zip (
-      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
-      p_inf_id    OUT MI_REQ.INF_ID%TYPE,
-      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
-      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   PROCEDURE take_Zip_Impl (
+      p_filter_inf_id IN     MI_REQ.INF_ID%TYPE,
+      p_itm_id           OUT MI_0600.ITM_ID%TYPE,
+      p_inf_id           OUT MI_REQ.INF_ID%TYPE,
+      p_czip_name        OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data        OUT MI_0600.BZIP_DATA%TYPE,
+      p_log           IN OUT MI_Logger_T
    )
    IS
       CURSOR c_incoming IS
@@ -822,6 +837,7 @@ IS
            FROM MI_0600 i
            JOIN MI_REQ r ON r.REQ_ID = i.REQ_ID
           WHERE r.INF_ID IN (602, 604, 612)
+            AND (p_filter_inf_id IS NULL OR r.INF_ID = p_filter_inf_id)
             AND i.TAKEN_AT IS NULL
             AND DBMS_LOB.getlength(i.BZIP_DATA) > 0
           ORDER BY i.CREATED_AT, i.ITM_ID
@@ -829,10 +845,7 @@ IS
 
       l_zip       c_incoming%ROWTYPE;
       l_bzip_data MI_0600.BZIP_DATA%TYPE;
-      l_log       MI_Logger_T := g_log;
    BEGIN
-      l_log.enter_f('take_Zip');
-
       OPEN c_incoming;
       LOOP
          FETCH c_incoming INTO l_zip;
@@ -850,21 +863,64 @@ IS
             p_inf_id    := l_zip.INF_ID;
             p_czip_name := l_zip.CZIP_NAME;
             p_bzip_data := l_bzip_data;
-            l_log.context(p_inf_id => l_zip.INF_ID, p_req_id => l_zip.REQ_ID, p_itm_id => l_zip.ITM_ID);
+            p_log.context(p_inf_id => l_zip.INF_ID, p_req_id => l_zip.REQ_ID, p_itm_id => l_zip.ITM_ID);
             EXIT;
          END IF;
       END LOOP;
       CLOSE c_incoming;
-
-      l_log.exit_f('take_Zip', CASE WHEN p_itm_id IS NULL THEN 'RET_NO_DATA' ELSE 'RET_OK' END);
    EXCEPTION
       WHEN OTHERS THEN
          IF c_incoming%ISOPEN THEN
             CLOSE c_incoming;
          END IF;
+         RAISE;
+   END take_Zip_Impl;
+
+
+   PROCEDURE take_Zip (
+      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
+      p_inf_id    OUT MI_REQ.INF_ID%TYPE,
+      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   )
+   IS
+      l_log MI_Logger_T := g_log;
+   BEGIN
+      l_log.enter_f('take_Zip');
+
+      take_Zip_Impl(NULL, p_itm_id, p_inf_id, p_czip_name, p_bzip_data, l_log);
+
+      l_log.exit_f('take_Zip', CASE WHEN p_itm_id IS NULL THEN 'RET_NO_DATA' ELSE 'RET_OK' END);
+   EXCEPTION
+      WHEN OTHERS THEN
          l_log.log_Exception('take_Zip', SQLCODE, SQLERRM, 'take_zip');
          RAISE;
    END take_Zip;
+
+
+   PROCEDURE take_Zip_With_Itm_Id (
+      p_inf_id    IN  MI_REQ.INF_ID%TYPE,
+      p_itm_id    OUT MI_0600.ITM_ID%TYPE,
+      p_czip_name OUT MI_0600.CZIP_NAME%TYPE,
+      p_bzip_data OUT MI_0600.BZIP_DATA%TYPE
+   )
+   IS
+      l_taken_inf_id MI_REQ.INF_ID%TYPE;
+      l_log          MI_Logger_T := g_log;
+   BEGIN
+      l_log.enter_f('take_Zip_With_Itm_Id', 'inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>'));
+      l_log.context(p_inf_id => p_inf_id);
+
+      IF p_inf_id IS NOT NULL THEN
+         take_Zip_Impl(p_inf_id, p_itm_id, l_taken_inf_id, p_czip_name, p_bzip_data, l_log);
+      END IF;
+
+      l_log.exit_f('take_Zip_With_Itm_Id', CASE WHEN p_itm_id IS NULL THEN 'RET_NO_DATA' ELSE 'RET_OK' END);
+   EXCEPTION
+      WHEN OTHERS THEN
+         l_log.log_Exception('take_Zip_With_Itm_Id', SQLCODE, SQLERRM, 'take_zip_with_itm_id');
+         RAISE;
+   END take_Zip_With_Itm_Id;
 
 
    PROCEDURE complete_Zip (
