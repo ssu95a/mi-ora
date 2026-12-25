@@ -213,8 +213,7 @@ IS
 
       l_own_savepoint       DCL.T_Name;
       l_xxi_savePoint       DCL.T_Name;
-
-      l_sqlerrm             VARCHAR2(2000);
+      l_xxi_location        VARCHAR2(100);
 
       l_log                 MI_Logger_T := g_log;
 
@@ -529,6 +528,7 @@ IS
       l_err       := NULL;
       l_file_type := NULL;
 
+      l_xxi_location := 'RD_PKG.CreateBase';
       l_base_Id :=
          RD_PKG.CreateBase (
             pErr      => l_err,
@@ -537,6 +537,7 @@ IS
             pFileBody => p_file_body,
             pStatus   => '4'
          );
+      l_xxi_location := NULL;
 
       -- CreateBase business failure.
       IF l_base_id IS NULL THEN
@@ -576,12 +577,14 @@ IS
       l_err          := NULL;
       l_parse_result := NULL;
 
+      l_xxi_location := 'RD_PKG.Parsing';
       l_parse_result :=
          RD_PKG.Parsing (
             pErr         => l_err,
             ppID         => l_base_id,
             pOutFilename => NULL
          );
+      l_xxi_location := NULL;
 
       l_log.variable_Value( 'RD_PKG.Parsing:parse_result', nvl( to_char( l_parse_result), '<NULL>' ) );
 
@@ -650,33 +653,28 @@ IS
       );
 
    EXCEPTION
-      WHEN DUP_VAL_ON_INDEX THEN
-         l_sqlerrm     := SQLERRM;
-         MI_Transaction.rollback_Savepoint(
-            p_name => l_own_savepoint,
-            p_log  => l_log
-         );
+      WHEN OTHERS THEN
+         IF SQLCODE = -1 AND l_xxi_location IS NULL AND l_own_savepoint IS NOT NULL THEN
+            MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
 
-         IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
-            return_Duplicate_Request();
-            RETURN;
+            IF MI_Request_Api.exists_Original_Request(p_inf_id, l_original_req_uuid) THEN
+               return_Duplicate_Request();
+               RETURN;
+            END IF;
          END IF;
 
-         l_log.error (
-            p_message_text => 'Unexpected unique constraint conflict',
-            p_action_code  => 'duplicate_conflict',
-            p_details_text => TO_CLOB(l_sqlerrm)
-         );
-
-         RAISE;
-
-      WHEN OTHERS THEN
          l_log.log_Exception(
             p_function_name => 'process_Document_Received',
             p_sqlcode       => SQLCODE,
             p_sqlerrm       => SQLERRM,
-            p_action_code   => 'process',
-            p_details_text  => 'inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
+            p_action_code   => CASE WHEN SQLCODE = -1 AND l_xxi_location IS NULL
+                                    THEN 'duplicate_conflict' ELSE 'process' END,
+            p_details_text  => TO_CLOB(
+                                   CASE WHEN l_xxi_location IS NOT NULL
+                                        THEN 'layer=XXI; location=' || l_xxi_location || '; '
+                                        ELSE 'layer=XXL; ' END
+                               )
+                               || 'inf_id=' || NVL(TO_CHAR(p_inf_id), '<NULL>')
                                || ', original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 64), '<NULL>')
                                || ', message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 64), '<NULL>')
                                || ', task_id=' || NVL(SUBSTR(p_task_id, 1, 64), '<NULL>')

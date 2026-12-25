@@ -195,7 +195,7 @@ BEGIN
    MI_Logger.warn(
       p_logger_name  => c_logger,
       p_message_text => l_message,
-      p_details_text => TO_CLOB('layer=XXI; location=RD_PKG.Parsing; invalid number')
+      p_details_text => TO_CLOB('layer=XXI; location=SMOKE.BUSINESS_CALL; invalid number')
    );
 
    SELECT details_text
@@ -205,7 +205,7 @@ BEGIN
       AND message_text = l_message;
 
    assert_Equals(DBMS_LOB.SUBSTR(l_details_text, 10, 1), 'layer=XXI;', 'reported error layer');
-   assert_True(DBMS_LOB.INSTR(l_details_text, 'location=RD_PKG.Parsing') > 0, 'reported error location');
+   assert_True(DBMS_LOB.INSTR(l_details_text, 'location=SMOKE.BUSINESS_CALL') > 0, 'reported error location');
    assert_True(DBMS_LOB.INSTR(l_details_text, 'log_location=') > 0, 'logging call site');
 
 

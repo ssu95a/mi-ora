@@ -794,7 +794,6 @@ END output_Level_Code;
       l_location       VARCHAR2(4000);
       l_backtrace      VARCHAR2(4000);
       l_reported_layer VARCHAR2(11);
-      l_layer          VARCHAR2(3);
       l_log_context    VARCHAR2(32767);
    BEGIN
 
@@ -838,7 +837,7 @@ END output_Level_Code;
                                      WHEN l_inf_id IS NOT NULL THEN '; entity_type=MI_INF; entity_id=' || TO_CHAR(l_inf_id)
                                   END;
 
-            -- Вызывающий код может передать слой первым полем диагностики.
+            -- Источник ошибки указывает вызывающий код на границе операции.
             IF p_details_text IS NOT NULL THEN
                l_reported_layer := DBMS_LOB.SUBSTR(p_details_text, 11, 1);
             END IF;
@@ -846,20 +845,7 @@ END output_Level_Code;
             IF l_reported_layer IN ('layer=XXI; ', 'layer=XXL; ') THEN
                l_details_text := p_details_text || CHR(10) || l_log_context;
             ELSE
-               l_layer := 'XXL';
-               IF REGEXP_LIKE(
-                     CASE WHEN UTL_CALL_STACK.backtrace_depth > 0
-                          THEN UTL_CALL_STACK.backtrace_unit(1)
-                          ELSE l_location
-                     END,
-                     '^(XXI\.)?RD_PKG([.:]|$)',
-                     'i'
-                  )
-               THEN
-                  l_layer := 'XXI';
-               END IF;
-
-               l_details_text := TO_CLOB('layer=' || l_layer || '; ' || l_log_context);
+               l_details_text := TO_CLOB('layer=XXL; ' || l_log_context);
                IF p_details_text IS NOT NULL THEN
                   l_details_text := l_details_text || CHR(10) || p_details_text;
                END IF;

@@ -968,9 +968,6 @@ IS
       l_result.parameters('error_layer') := 'XXL';
       IF UTL_CALL_STACK.backtrace_depth > 0 THEN
          l_unit := UTL_CALL_STACK.backtrace_unit(1);
-         IF REGEXP_LIKE(l_unit, '^(XXI\.)?RD_PKG([.:]|$)', 'i') THEN
-            l_result.parameters('error_layer') := 'XXI';
-         END IF;
          put_Parameter(
             p_result => l_result,
             p_name   => 'error_location',
