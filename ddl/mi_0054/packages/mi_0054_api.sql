@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.0} {24.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {25.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -11,6 +11,8 @@ create or replace package mi_0054_api is
    /*
       При ошибке входных данных возвращает -1, диагностический код
       и NULL в p_req_id/p_itm_id до регистрации запроса.
+      При штатном отказе XXI возвращает 0 и оба ID. Причина отказа
+      сохраняется в MI_0054, заголовок MI_REQ остаётся в DONE.
    */
    PROCEDURE apply_Signal_Received (
 
@@ -83,6 +85,9 @@ create or replace package body mi_0054_api is
    cInf55   CONSTANT MI_REQ.INF_ID%TYPE := 55;
    cInf56   CONSTANT MI_REQ.INF_ID%TYPE := 56;
 
+   cLayer_Xxi    CONSTANT VARCHAR2(3) := 'XXI';
+   cLayer_XxlOra CONSTANT VARCHAR2(7) := 'XXL_ORA';
+
    /* глобальный логгер */
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
@@ -93,6 +98,80 @@ create or replace package body mi_0054_api is
    BEGIN
       RETURN VERSION;
    END get_Version;
+
+
+   FUNCTION is_Valid_Json (
+      p_payload IN CLOB
+   )
+      RETURN BOOLEAN
+   IS
+      l_is_json PLS_INTEGER;
+   BEGIN
+      SELECT CASE WHEN p_payload IS JSON STRICT THEN 1 ELSE 0 END
+        INTO l_is_json
+        FROM dual;
+
+      RETURN l_is_json = 1;
+   END is_Valid_Json;
+
+
+   FUNCTION error_Context (
+      p_layer    IN VARCHAR2,
+      p_location IN VARCHAR2
+   )
+      RETURN VARCHAR2
+   IS
+   BEGIN
+      -- Поле layer сохраняет формат, который читают MI_Logger и XXL.
+      RETURN CASE WHEN p_layer = cLayer_Xxi THEN 'layer=XXI; ' ELSE 'layer=XXL; ' END
+          || 'error_layer=' || p_layer || '; location=' || p_location || '; ';
+   END error_Context;
+
+
+   PROCEDURE log_Outcome (
+      p_log       IN MI_Logger_T,
+      p_operation IN VARCHAR2,
+      p_action    IN VARCHAR2,
+      p_ret_code  IN NUMBER,
+      p_level     IN INTEGER,
+      p_details   IN CLOB
+   )
+   IS
+      l_outcome VARCHAR2(40) := 'ret_code=' || TO_CHAR(p_ret_code);
+   BEGIN
+      p_log.log(
+         p_level        => p_level,
+         p_message_text => p_operation || ': ' || l_outcome,
+         p_action_code  => p_action,
+         p_details_text => p_details
+      );
+      p_log.exit_f(p_operation, l_outcome);
+   END log_Outcome;
+
+
+   PROCEDURE log_Send_Outcome (
+      p_log       IN MI_Logger_T,
+      p_operation IN VARCHAR2,
+      p_ret_code  IN NUMBER,
+      p_ret_info  IN VARCHAR2,
+      p_result    IN MI_ResultCtx.exec_Result_t
+   )
+   IS
+      l_details CLOB;
+   BEGIN
+      l_details := TO_CLOB(p_ret_info);
+
+      IF p_ret_code <> RET_OK THEN
+         l_details := TO_CLOB(error_Context(
+            NVL(MI_ResultCtx.result_Value(p_result, 'error_layer'), 'XXL'),
+            NVL(MI_ResultCtx.result_Value(p_result, 'error_location'), 'MI_MBus.send_Request')
+         )) || l_details || CHR(10) || p_result.cause_details;
+      END IF;
+
+      log_Outcome(p_log, p_operation, 'send', p_ret_code,
+                  CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_INFO ELSE MI_Logger.LEVEL_ERROR END,
+                  l_details);
+   END log_Send_Outcome;
 
 
    /* Бросает именованную technical error через общий result context. */
@@ -180,6 +259,9 @@ create or replace package body mi_0054_api is
       p_ret_info         OUT VARCHAR2
    )
    IS
+      cOperation            CONSTANT VARCHAR2(50) := 'apply_Signal_Received';
+      cAfd_Location         CONSTANT VARCHAR2(50) := 'AFD_PKG.parse_Sig_File';
+
       l_message_uuid        VARCHAR2(32767);
       l_original_req_uuid   VARCHAR2(32767);
       l_input_correlation   VARCHAR2(32767);
@@ -195,6 +277,7 @@ create or replace package body mi_0054_api is
 
       l_sig_Ret             NUMERIC;
       l_sig_Err             VARCHAR2(32767);
+      l_in_xxi_call         BOOLEAN := FALSE;
 
       l_own_savePoint       DCL.T_Name;
       l_xxi_savePoint       DCL.T_Name;
@@ -219,17 +302,8 @@ create or replace package body mi_0054_api is
             p_correlation_id => l_input_correlation
          );
 
-         l_log.warn (
-            p_message_text => 'Duplicate apply_Signal_Received rejected',
-            p_action_code  => 'duplicate_request',
-            p_details_text => TO_CLOB(p_ret_info)
-         );
-
-         l_log.exit_f (
-            p_function_name => 'apply_Signal_Received',
-            p_message_text  => 'MI_0054_DUPLICATE_REQUEST'
-         );
-         
+         log_Outcome(l_log, cOperation, 'duplicate_request', p_ret_code, MI_Logger.LEVEL_WARN,
+                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
       END prepare_Duplicate_Return;
       
       
@@ -237,11 +311,7 @@ create or replace package body mi_0054_api is
       PROCEDURE prepare_Failure_Return (
          p_ret_code_value  IN PLS_INTEGER,
          p_error_code      IN MI_0054.ERROR_CODE%TYPE,
-         p_info            IN VARCHAR2,
-         p_log_message     IN VARCHAR2,
-         p_action_code     IN VARCHAR2,
-         p_error_layer     IN VARCHAR2,
-         p_location        IN VARCHAR2
+         p_info            IN VARCHAR2
       )
       IS
          l_result_info CLOB;
@@ -249,7 +319,7 @@ create or replace package body mi_0054_api is
          
          MI_Transaction.rollback_Savepoint( p_name => l_xxi_savePoint, p_log => l_log );
 
-         l_result_info := TO_CLOB('layer=' || p_error_layer || '; location=' || p_location || '; ') || p_info;
+         l_result_info := TO_CLOB(error_Context(cLayer_Xxi, cAfd_Location)) || p_error_code || ': ' || p_info;
 
          set_Item_Result (
             p_itm_id     => l_itm_id,
@@ -261,21 +331,23 @@ create or replace package body mi_0054_api is
          p_ret_code     := p_ret_code_value;
          p_ret_info     := DBMS_LOB.SUBSTR(l_result_info, 4000, 1);
 
-         l_log.warn (
-            p_message_text => p_log_message,
-            p_action_code  => p_action_code,
-            p_details_text => l_result_info
-         );
-
-         l_log.exit_f(
-            p_function_name => 'apply_Signal_Received',
-            p_message_text  => p_error_code
-         );
-         
+         log_Outcome(l_log, cOperation, 'parse_sig_file', p_ret_code,
+                     CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_WARN ELSE MI_Logger.LEVEL_ERROR END,
+                     l_result_info);
       END prepare_Failure_Return;      
       
-   BEGIN 
-   
+   BEGIN
+      l_log.enter_f (
+         p_function_name => cOperation,
+         p_message_text  => 'inf_id=54'
+            || '; original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 100), '<NULL>')
+            || '; message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 100), '<NULL>')
+            || '; correlation_id=' || NVL(SUBSTR(p_correlation_id, 1, 100), '<NULL>')
+            || '; sig_type_id=' || NVL(SUBSTR(p_sig_Type_Id, 1, 100), '<NULL>')
+            || '; sig_id=' || NVL(SUBSTR(p_sig_Id, 1, 100), '<NULL>')
+            || '; sig_dt=' || NVL(TO_CHAR(p_sig_Dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF6'), '<NULL>')
+      );
+
       p_req_id            := NULL;
       p_itm_id            := NULL;
 
@@ -289,11 +361,6 @@ create or replace package body mi_0054_api is
       l_log.context (
          p_inf_id         => cInf54,
          p_correlation_id => l_input_correlation
-      );
-
-      l_log.enter_f (
-         p_function_name  => 'apply_Signal_Received',
-         p_message_text   => 'sigType_Id=' || SUBSTR(p_sig_Type_Id, 1, 36) || ', sig_Id=' || SUBSTR(p_sig_Id, 1, 36) 
       );
 
       /* Ожидаемые ошибки входного сообщения возвращаем до регистрации. */
@@ -313,14 +380,13 @@ create or replace package body mi_0054_api is
          p_ret_info := 'MI_0054_PAYLOAD_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
       ELSIF DBMS_LOB.getlength(p_sig_payload) = 0 THEN
          p_ret_info := 'MI_0054_FILE_REQUIRED: SIGNAL_RECEIVED.payload must not be empty';
+      ELSIF NOT is_Valid_Json(p_sig_payload) THEN
+         p_ret_info := 'MI_0054_INVALID_PAYLOAD: SIGNAL_RECEIVED.payload must be valid JSON';
       END IF;
 
       IF p_ret_info IS NOT NULL THEN
-         l_log.warn(p_ret_info, 'validation');
-         l_log.exit_f(
-            p_function_name => 'apply_Signal_Received',
-            p_message_text  => p_ret_info
-         );
+         log_Outcome(l_log, cOperation, 'validation', p_ret_code, MI_Logger.LEVEL_WARN,
+                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
          RETURN;
       END IF;
 
@@ -439,18 +505,16 @@ create or replace package body mi_0054_api is
 
       -- 3. Business module: регистрация сигнала
       l_sig_Err := NULL;
+      l_in_xxi_call := TRUE;
       l_sig_Ret := afd_Pkg.parse_Sig_File( p_cMessage => l_sig_Err, p_cJson => p_sig_payload );
+      l_in_xxi_call := FALSE;
 
       IF l_sig_Ret IS NULL OR l_sig_Ret NOT IN (0, -1) THEN
       
-         prepare_Failure_Return  (
+         prepare_Failure_Return (
             p_ret_code_value => RET_FAIL,
             p_error_code     => 'XXI_PARSE_SIG_CONTRACT_ERROR',
-            p_info           => 'afd_Pkg.parse_Sig_File: ожидается 0 или -1, получено ' || NVL(TO_CHAR(l_sig_Ret), '<NULL>'),
-            p_log_message    => 'afd_Pkg.parse_Sig_File rejected RETURN CONTRACT_ERROR',
-            p_action_code    => 'parse_Sig_File',
-            p_error_layer    => 'XXI',
-            p_location       => 'afd_Pkg.parse_Sig_File'
+            p_info           => 'afd_Pkg.parse_Sig_File: ожидается 0 или -1, получено ' || NVL(TO_CHAR(l_sig_Ret), '<NULL>')
          );
 
          RETURN;
@@ -459,14 +523,11 @@ create or replace package body mi_0054_api is
 
       IF l_sig_Ret = -1 THEN
 
-         prepare_Failure_Return  (
-            p_ret_code_value => RET_FAIL,
+         -- Приём завершён. Бизнес-отказ хранится отдельно, в результате item.
+         prepare_Failure_Return (
+            p_ret_code_value => RET_OK,
             p_error_code     => 'XXI_PARSE_SIG_FAILED',
-            p_info           => nvl( l_sig_Err, 'afd_Pkg.parse_Sig_File вернула -1. Сообщение об ошибке пустое' ),
-            p_log_message    => 'afd_Pkg.parse_Sig_File rejected RETURN -1',
-            p_action_code    => 'parse_Sig_File',
-            p_error_layer    => 'XXI',
-            p_location       => 'afd_Pkg.parse_Sig_File'
+            p_info           => NVL(l_sig_Err, 'afd_Pkg.parse_Sig_File вернула -1 без сообщения')
          );
 
          RETURN;
@@ -484,50 +545,35 @@ create or replace package body mi_0054_api is
       p_ret_code := RET_OK;
       p_ret_info := 'SIGNAL_RECEIVED processed successfully';
 
-      l_log.info (
-         p_message_text => 'SIGNAL_RECEIVED processed',
-         p_action_code  => 'processed',
-         p_details_text => TO_CLOB( p_ret_info )
-      );
-
-      l_log.exit_f (
-         p_function_name => 'apply_Signal_Received',
-         p_message_text  => 'OK'
-      );
+      log_Outcome(l_log, cOperation, 'processed', p_ret_code, MI_Logger.LEVEL_INFO, TO_CLOB(p_ret_info));
 
    EXCEPTION
-      WHEN DUP_VAL_ON_INDEX THEN
-         MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
+      WHEN OTHERS THEN
+         IF NOT l_in_xxi_call AND SQLCODE = -1 AND l_own_savepoint IS NOT NULL THEN
+            MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
 
-         IF MI_Request_Api.exists_Original_Request(cInf54, l_original_req_uuid) THEN
-            prepare_Duplicate_Return('ORIGIN');
-         ELSIF exists_Signal(l_sig_id) THEN
-            prepare_Duplicate_Return('SIG_ID');
-         ELSE
-            RAISE;
+            IF MI_Request_Api.exists_Original_Request(cInf54, l_original_req_uuid) THEN
+               prepare_Duplicate_Return('ORIGIN');
+               RETURN;
+            ELSIF exists_Signal(l_sig_id) THEN
+               prepare_Duplicate_Return('SIG_ID');
+               RETURN;
+            END IF;
          END IF;
 
-      WHEN OTHERS THEN
-         DECLARE
-            l_sqlerrm     VARCHAR2(2000);
-         BEGIN
-            l_sqlerrm     := SQLERRM;
+         l_log.log_Exception(
+            p_function_name => cOperation,
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => CASE WHEN l_in_xxi_call THEN 'parse_sig_file' ELSE 'process' END,
+            p_details_text  => TO_CLOB(error_Context(
+               CASE WHEN l_in_xxi_call THEN cLayer_Xxi ELSE cLayer_XxlOra END,
+               CASE WHEN l_in_xxi_call THEN cAfd_Location ELSE cOperation END
+            ))
+         );
+         MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
+         RAISE;
 
-            l_log.error (
-               p_message_text => 'apply_Signal_Received failed',
-               p_action_code  => 'process',
-               p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace )
-            );
-
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_own_savepoint,
-               p_log  => l_log
-            );
-            
-            RAISE;
-            
-         END;
-         
    end apply_Signal_Received;
    
 
@@ -544,10 +590,11 @@ create or replace package body mi_0054_api is
    IS
       PRAGMA AUTONOMOUS_TRANSACTION;
 
+      cOperation     CONSTANT VARCHAR2(50) := 'create_Signal_Request';
+
       l_sig_id       MI_0054.SIG_ID%TYPE;
       l_req_id       MI_REQ.REQ_ID%TYPE;
       l_itm_id       MI_0054.ITM_ID%TYPE;
-      l_is_json      PLS_INTEGER;
       l_sqlcode      PLS_INTEGER;
       l_is_duplicate BOOLEAN := FALSE;
       l_result       MI_ResultCtx.exec_Result_t;
@@ -559,7 +606,8 @@ create or replace package body mi_0054_api is
          p_ret_code := RET_FAIL;
          p_ret_info := 'MI_0055_DUPLICATE_SIGNAL: signal already registered; sig_id=' || l_sig_id;
          l_log.context(p_inf_id => cInf55);
-         l_log.warn(p_ret_info, 'duplicate_signal');
+         log_Outcome(l_log, cOperation, 'duplicate_signal', p_ret_code, MI_Logger.LEVEL_WARN,
+                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
       END return_Duplicate;
 
       PROCEDURE export_Result(p_code IN NUMBER)
@@ -584,6 +632,14 @@ create or replace package body mi_0054_api is
          END IF;
       END export_Result;
    BEGIN
+      l_log.enter_f (
+         p_function_name => cOperation,
+         p_message_text  => 'inf_id=55'
+            || '; sig_type_id=' || NVL(SUBSTR(p_sig_type_id, 1, 100), '<NULL>')
+            || '; sig_id=' || NVL(SUBSTR(p_sig_id, 1, 100), '<NULL>')
+            || '; sig_dt=' || NVL(TO_CHAR(p_sig_dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF6'), '<NULL>')
+      );
+
       p_req_id   := NULL;
       p_ret_code := RET_FAIL;
       p_ret_info := NULL;
@@ -602,11 +658,7 @@ create or replace package body mi_0054_api is
          raise_Technical_Error('MI_0055_SIG_DT_REQUIRED', 'sig_dt is required');
       END IF;
 
-      SELECT CASE WHEN p_sig_payload IS JSON STRICT THEN 1 ELSE 0 END
-        INTO l_is_json
-        FROM DUAL;
-
-      IF l_is_json = 0 THEN
+      IF NOT is_Valid_Json(p_sig_payload) THEN
          raise_Technical_Error('MI_0055_INVALID_PAYLOAD', 'payload must be valid JSON');
       END IF;
 
@@ -694,6 +746,8 @@ create or replace package body mi_0054_api is
          ROLLBACK;
       END IF;
 
+      log_Send_Outcome(l_log, cOperation, p_ret_code, p_ret_info, l_result);
+
    EXCEPTION
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
@@ -720,10 +774,13 @@ create or replace package body mi_0054_api is
             END IF;
 
             export_Result(RET_FAIL);
-            l_log.error(
-               p_message_text => 'create_Signal_Request failed',
-               p_action_code  => CASE WHEN p_req_id IS NULL THEN 'create' ELSE 'send' END,
-               p_details_text => TO_CLOB(p_ret_info) || CHR(10) || l_result.cause_details
+            l_log.log_Exception(
+               p_function_name => cOperation,
+               p_sqlcode       => l_sqlcode,
+               p_sqlerrm       => SQLERRM,
+               p_action_code   => CASE WHEN p_req_id IS NULL THEN 'create' ELSE 'send' END,
+               p_details_text  => TO_CLOB(error_Context(cLayer_XxlOra, cOperation))
+                                  || p_ret_info || CHR(10) || l_result.cause_details
             );
          END IF;
 
@@ -747,6 +804,7 @@ create or replace package body mi_0054_api is
       p_ret_info       OUT VARCHAR2
    )
    IS
+      cOperation            CONSTANT VARCHAR2(50) := 'apply_Signal_Response';
 
       l_request_Result      MI_ResultCtx.exec_Result_t;
 
@@ -783,20 +841,20 @@ create or replace package body mi_0054_api is
             p_correlation_id => l_correlation_id
          );
 
-         l_log.warn (
-            p_message_text => 'Duplicate apply_Signal_Response rejected',
-            p_action_code  => 'duplicate_signal',
-            p_details_text => TO_CLOB(p_ret_info)
-         );
-
-         l_log.exit_f (
-            p_function_name => 'apply_Signal_Response',
-            p_message_text  => 'MI_0056_DUPLICATE_SIGNAL'
-         );
-         
+         log_Outcome(l_log, cOperation, 'duplicate_signal', p_ret_code, MI_Logger.LEVEL_WARN,
+                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
       END prepare_Duplicate_Return;
      
-   BEGIN 
+   BEGIN
+      l_log.enter_f (
+         p_function_name => cOperation,
+         p_message_text  => 'inf_id=56'
+            || '; sig_parent_id=' || NVL(SUBSTR(p_sig_Parent_Id, 1, 100), '<NULL>')
+            || '; sig_type_id=' || NVL(SUBSTR(p_sig_Type_Id, 1, 100), '<NULL>')
+            || '; sig_id=' || NVL(SUBSTR(p_sig_Id, 1, 100), '<NULL>')
+            || '; sig_dt=' || NVL(TO_CHAR(p_sig_Dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF6'), '<NULL>')
+      );
+
       p_req_id            := NULL;
       p_ret_code          := RET_FAIL;
       p_ret_info          := NULL;
@@ -805,14 +863,10 @@ create or replace package body mi_0054_api is
          p_inf_id => cInf56
       );
 
-      l_log.enter_f (
-         p_function_name => 'apply_Signal_Response',
-         p_message_text  => 'sigType_Id=' || p_sig_Type_Id || ', sig_Id=' || p_sig_Id
-      );
-
       IF MI_Utils.normalyze_Uuid(p_sig_Parent_Id) IS NULL THEN
          p_ret_info := 'MI_0056_PARENT_SIGNAL_REQUIRED: sig_parent_id is required';
-         l_log.warn(p_ret_info, 'parent_signal');
+         log_Outcome(l_log, cOperation, 'parent_signal', p_ret_code, MI_Logger.LEVEL_WARN,
+                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
          RETURN;
       END IF;
 
@@ -865,6 +919,13 @@ create or replace package body mi_0054_api is
          );
       END IF;
       
+      IF NOT is_Valid_Json(p_sig_payload) THEN
+         raise_Technical_Error(
+            p_code => 'MI_0056_INVALID_PAYLOAD',
+            p_info => 'SIGNAL_RESPONSE.payload must be valid JSON'
+         );
+      END IF;
+
       BEGIN
          SELECT r.CORRELATION_ID, r.REQ_ID
            INTO l_correlation_id, l_parent_Req_Id
@@ -876,7 +937,8 @@ create or replace package body mi_0054_api is
       EXCEPTION
          WHEN NO_DATA_FOUND THEN
             p_ret_info := 'MI_0056_PARENT_SIGNAL_NOT_FOUND: signal 54 not found; sig_parent_id=' || l_sig_parent_id;
-            l_log.warn(p_ret_info, 'parent_signal');
+            log_Outcome(l_log, cOperation, 'parent_signal', p_ret_code, MI_Logger.LEVEL_WARN,
+                        TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
             RETURN;
       END;
 
@@ -1004,45 +1066,29 @@ create or replace package body mi_0054_api is
          p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
       END IF;
 
-      l_log.exit_f (
-         p_function_name => 'apply_Signal_Response',
-         p_message_text  => p_ret_info
-      );
+      log_Send_Outcome(l_log, cOperation, p_ret_code, p_ret_info, l_send_result);
 
    EXCEPTION
-      WHEN DUP_VAL_ON_INDEX THEN
-         IF l_own_savepoint IS NULL THEN
-            RAISE;
-         END IF;
-
-         MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
-
-         IF exists_Signal(l_sig_id) THEN
-            prepare_Duplicate_Return;
-         ELSE
-            RAISE;
-         END IF;
-
       WHEN OTHERS THEN
-         DECLARE
-            l_sqlerrm     VARCHAR2(2000);
-         BEGIN
-            l_sqlerrm     := SQLERRM;
-            l_log.error (
-               p_message_text => 'apply_Signal_Response failed',
-               p_action_code  => 'process',
-               p_details_text => TO_CLOB( l_sqlerrm || CHR(10) || DBMS_UTILITY.format_error_backtrace )
-            );
+         IF SQLCODE = -1 AND l_own_savepoint IS NOT NULL THEN
+            MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
 
-            MI_Transaction.rollback_Savepoint(
-               p_name => l_own_savepoint,
-               p_log  => l_log
-            );
-            
-            RAISE;
-            
-         END;
-         
+            IF exists_Signal(l_sig_id) THEN
+               prepare_Duplicate_Return;
+               RETURN;
+            END IF;
+         END IF;
+
+         l_log.log_Exception(
+            p_function_name => cOperation,
+            p_sqlcode       => SQLCODE,
+            p_sqlerrm       => SQLERRM,
+            p_action_code   => CASE WHEN p_req_id IS NULL THEN 'create' ELSE 'send' END,
+            p_details_text  => TO_CLOB(error_Context(cLayer_XxlOra, cOperation))
+         );
+         MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
+         RAISE;
+
    end apply_Signal_Response;
    
 end mi_0054_api;

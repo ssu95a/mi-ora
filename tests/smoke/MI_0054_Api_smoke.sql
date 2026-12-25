@@ -93,6 +93,7 @@ BEGIN
    DBMS_LOB.createtemporary(l_empty_payload, FALSE, DBMS_LOB.CALL);
    assert_Receive_Rejected(l_rejected_uuid, l_rejected_sig, l_empty_payload, 'MI_0054_FILE_REQUIRED');
    DBMS_LOB.freetemporary(l_empty_payload);
+   assert_Receive_Rejected(l_rejected_uuid, l_rejected_sig, TO_CLOB('{'), 'MI_0054_INVALID_PAYLOAD');
 
    SELECT COUNT(*) INTO l_count
      FROM MI_REQ
@@ -163,6 +164,25 @@ BEGIN
    assert_Response_Rejected('   ', 'MI_0056_PARENT_SIGNAL_REQUIRED');
    assert_Response_Rejected(MI_Utils.uuid_V7, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
    assert_Response_Rejected(l_other_sig_id, 'MI_0056_PARENT_SIGNAL_NOT_FOUND');
+
+   BEGIN
+      MI_0054_Api.apply_Signal_Response(
+         p_sig_parent_id => l_parent_sig_id,
+         p_sig_type_id   => c_sig_type,
+         p_sig_id        => MI_Utils.uuid_V7,
+         p_sig_dt        => SYSTIMESTAMP,
+         p_sig_payload   => TO_CLOB('{'),
+         p_req_id        => l_req_id,
+         p_ret_code      => l_ret_code,
+         p_ret_info      => l_ret_info
+      );
+      assert_True(FALSE, 'response accepted malformed JSON');
+   EXCEPTION
+      WHEN OTHERS THEN
+         IF SQLCODE <> -20002 OR INSTR(SQLERRM, 'MI_0056_INVALID_PAYLOAD:') = 0 THEN
+            RAISE;
+         END IF;
+   END;
 
    -- This reaches the duplicate response check only after resolving the uppercase input.
    assert_Response_Rejected(UPPER(l_parent_sig_id), 'MI_0056_DUPLICATE_SIGNAL');
