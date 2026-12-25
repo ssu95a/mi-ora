@@ -203,7 +203,7 @@ BEGIN
       AND MESSAGE_TEXT =
              'MI_LOGGER_T_SMOKE/' || l_run_id || '/fatal';
 
-   assert_Equals(l_level_code, 'err', 'fatal physical LEVEL_CODE');
+   assert_Equals(l_level_code, 'ERR', 'fatal physical LEVEL_CODE');
 
    DBMS_OUTPUT.put_line('   OK');
 

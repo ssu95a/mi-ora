@@ -315,11 +315,7 @@ BEGIN
              WHEN LEVEL_INFO  THEN 'inf'
              WHEN LEVEL_WARN  THEN 'wrn'
              WHEN LEVEL_ERROR THEN 'ERR'
-             /*
-                MI_LOG v1 физически хранит только trc/dbg/inf/wrn/err.
-                Пока FATAL сохраняем как err, чтобы не требовать изменения DDL
-                и не терять запись из-за CHECK constraint.
-             */
+             /* В MI_LOG уровни ERROR и FATAL хранятся с кодом ERR. */
              WHEN LEVEL_FATAL THEN 'ERR'
 
              ELSE NULL

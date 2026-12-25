@@ -211,7 +211,7 @@ BEGIN
 
    /*
       FATAL является отдельным уровнем фильтрации.
-      Пока MI_LOG v1 хранит его физически как LEVEL_CODE='err'.
+      В MI_LOG он хранится как LEVEL_CODE='ERR'.
    */
    MI_Logger.set_Min_Level(MI_Logger.LEVEL_FATAL);
 
@@ -248,7 +248,7 @@ BEGIN
 
    assert_Equals(
       l_level_code,
-      'err',
+      'ERR',
       'fatal physical LEVEL_CODE'
    );
 
