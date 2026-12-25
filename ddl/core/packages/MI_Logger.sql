@@ -314,14 +314,13 @@ BEGIN
              WHEN LEVEL_DEBUG THEN 'dbg'
              WHEN LEVEL_INFO  THEN 'inf'
              WHEN LEVEL_WARN  THEN 'wrn'
-             WHEN LEVEL_ERROR THEN 'err'
-
+             WHEN LEVEL_ERROR THEN 'ERR'
              /*
                 MI_LOG v1 физически хранит только trc/dbg/inf/wrn/err.
                 Пока FATAL сохраняем как err, чтобы не требовать изменения DDL
                 и не терять запись из-за CHECK constraint.
              */
-             WHEN LEVEL_FATAL THEN 'err'
+             WHEN LEVEL_FATAL THEN 'ERR'
 
              ELSE NULL
           END;
@@ -339,14 +338,13 @@ BEGIN
              WHEN LEVEL_DEBUG THEN 'dbg'
              WHEN LEVEL_INFO  THEN 'inf'
              WHEN LEVEL_WARN  THEN 'wrn'
-             WHEN LEVEL_ERROR THEN 'err'
+             WHEN LEVEL_ERROR THEN 'ERR'
              WHEN LEVEL_FATAL THEN 'ftl'
              ELSE '-'
           END;
 END output_Level_Code;
 
 
-   ---------------------------------------------------------------------------
    PROCEDURE append_Output_Context (
       p_context_text IN OUT NOCOPY VARCHAR2,
       p_name         IN            VARCHAR2,
@@ -423,8 +421,7 @@ END output_Level_Code;
          NULL;
    END put_Dbms_Output_Clob;
 
-
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE write_Dbms_Output (
       p_level          IN Level_t,
       p_logger_name    IN VARCHAR2,
@@ -492,7 +489,7 @@ END output_Level_Code;
    END write_Dbms_Output;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE enable_Log
    IS
    BEGIN
@@ -500,7 +497,7 @@ END output_Level_Code;
    END enable_Log;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE disable_Log
    IS
    BEGIN
@@ -508,30 +505,30 @@ END output_Level_Code;
    END disable_Log;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    PROCEDURE set_Min_Level (
       p_level IN Level_t
    )
    IS
    BEGIN
+   
       IF p_level IS NULL THEN
-         RAISE_APPLICATION_ERROR(
-            -20000,
-            'MI_Logger: log level must not be NULL'
-         );
+         RAISE_APPLICATION_ERROR(  -20000, 'MI_Logger: log level must not be NULL'  );
       END IF;
 
       g_min_level := p_level;
+      
    END set_Min_Level;
 
 
-   ---------------------------------------------------------------------------
+   /* */
    FUNCTION is_Enabled (
       p_level IN Level_t
    )
       RETURN BOOLEAN
    IS
    BEGIN
+   
       IF NOT g_log_enabled THEN
          RETURN FALSE;
       END IF;
@@ -553,14 +550,12 @@ END output_Level_Code;
 
    /*
       Единственная зависимость MI_Logger от корпоративного системного аудита.
-
-      Если Oracle API системного аудита называется иначе,
-      меняется только эта функция.
    */
    FUNCTION current_Au_Session_Id
       RETURN NUMBER
    IS
    BEGIN
+
       RETURN Auditing.V_ID_Session;
 
    EXCEPTION
@@ -601,12 +596,12 @@ END output_Level_Code;
       p_inf_od         := p_inf_id;
       p_correlation_od := SUBSTR(MI_Utils.normalyze_Uuid(p_correlation_id), 1, 36);
 
-
       /*
          REQ_ID является наиболее информативным ключом.
          Из него можем получить INF/WSP/CORRELATION.
       */
       IF p_req_id IS NOT NULL
+      
          AND (
                p_inf_od         IS NULL
             OR p_wsp_od         IS NULL
@@ -651,8 +646,7 @@ END output_Level_Code;
       /*
          REQ_ID мог отсутствовать, но INF_ID известен.
       */
-      IF p_wsp_od IS NULL
-         AND p_inf_od IS NOT NULL
+      IF p_wsp_od IS NULL AND p_inf_od IS NOT NULL
       THEN
          BEGIN
 

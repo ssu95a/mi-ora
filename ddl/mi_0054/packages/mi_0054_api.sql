@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.1} {25.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {26.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -100,6 +100,7 @@ create or replace package body mi_0054_api is
    END get_Version;
 
 
+   /* */
    FUNCTION is_Valid_Json (
       p_payload IN CLOB
    )
@@ -114,7 +115,7 @@ create or replace package body mi_0054_api is
       RETURN l_is_json = 1;
    END is_Valid_Json;
 
-
+   /* */
    FUNCTION error_Context (
       p_layer    IN VARCHAR2,
       p_location IN VARCHAR2
@@ -123,11 +124,10 @@ create or replace package body mi_0054_api is
    IS
    BEGIN
       -- Поле layer сохраняет формат, который читают MI_Logger и XXL.
-      RETURN CASE WHEN p_layer = cLayer_Xxi THEN 'layer=XXI; ' ELSE 'layer=XXL; ' END
-          || 'error_layer=' || p_layer || '; location=' || p_location || '; ';
+      RETURN CASE WHEN p_layer = cLayer_Xxi THEN 'layer=XXI; ' ELSE 'layer=XXL; ' END || 'error_layer=' || p_layer || '; location=' || p_location || '; ';
    END error_Context;
 
-
+   /* */
    PROCEDURE log_Outcome (
       p_log       IN MI_Logger_T,
       p_operation IN VARCHAR2,
@@ -139,16 +139,20 @@ create or replace package body mi_0054_api is
    IS
       l_outcome VARCHAR2(40) := 'ret_code=' || TO_CHAR(p_ret_code);
    BEGIN
+      
       p_log.log(
          p_level        => p_level,
          p_message_text => p_operation || ': ' || l_outcome,
          p_action_code  => p_action,
          p_details_text => p_details
       );
+      
       p_log.exit_f(p_operation, l_outcome);
+      
    END log_Outcome;
 
 
+   /* */
    PROCEDURE log_Send_Outcome (
       p_log       IN MI_Logger_T,
       p_operation IN VARCHAR2,
@@ -168,9 +172,14 @@ create or replace package body mi_0054_api is
          )) || l_details || CHR(10) || p_result.cause_details;
       END IF;
 
-      log_Outcome(p_log, p_operation, 'send', p_ret_code,
-                  CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_INFO ELSE MI_Logger.LEVEL_ERROR END,
-                  l_details);
+      log_Outcome (
+         p_log, 
+         p_operation, 
+         'send', 
+         p_ret_code, 
+         CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_INFO ELSE MI_Logger.LEVEL_ERROR END, l_details 
+      );
+      
    END log_Send_Outcome;
 
 
@@ -190,7 +199,7 @@ create or replace package body mi_0054_api is
    END raise_Technical_Error;
 
 
-   /* p_sig_id передаётся в нормализованном виде. */
+   /* p_sig_id передаётся в нормализованном GUID-виде. */
    FUNCTION exists_Signal (
       p_sig_id IN MI_0054.SIG_ID%TYPE
    )
@@ -198,6 +207,7 @@ create or replace package body mi_0054_api is
    IS
       l_dummy PLS_INTEGER;
    BEGIN
+   
       SELECT 1
         INTO l_dummy
         FROM MI_0054
@@ -205,9 +215,11 @@ create or replace package body mi_0054_api is
          AND ROWNUM = 1;
 
       RETURN TRUE;
+      
    EXCEPTION
       WHEN NO_DATA_FOUND THEN
-         RETURN FALSE;
+           RETURN FALSE;
+           
    END exists_Signal;
 
 
@@ -230,10 +242,12 @@ create or replace package body mi_0054_api is
              ITM_ID = p_itm_id;
 
       IF SQL%ROWCOUNT <> 1 THEN
+      
          raise_Technical_Error (
             p_code => 'MI_0054_ITEM_RESULT_NOT_UPDATED',
             p_info => 'MI_0054 result update failed: itm_id=' || p_itm_id || ', rows=' || SQL%ROWCOUNT
          );      
+         
       END IF;
       
    END set_Item_Result;
@@ -291,6 +305,7 @@ create or replace package body mi_0054_api is
          p_req_id       := NULL;
          p_itm_id       := NULL;
          p_ret_code     := RET_FAIL;
+         
          IF p_mode = 'ORIGIN' THEN
             p_ret_info  := 'MI_0054_DUPLICATE_REQUEST: apply_Signal_Received "original_req_uuid" already registered; original_req_uuid=' || l_original_req_uuid;
          ELSE
@@ -302,8 +317,8 @@ create or replace package body mi_0054_api is
             p_correlation_id => l_input_correlation
          );
 
-         log_Outcome(l_log, cOperation, 'duplicate_request', p_ret_code, MI_Logger.LEVEL_WARN,
-                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
+         log_Outcome(l_log, cOperation, 'duplicate_request', p_ret_code, MI_Logger.LEVEL_WARN, TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info );
+         
       END prepare_Duplicate_Return;
       
       
@@ -331,21 +346,19 @@ create or replace package body mi_0054_api is
          p_ret_code     := p_ret_code_value;
          p_ret_info     := DBMS_LOB.SUBSTR(l_result_info, 4000, 1);
 
-         log_Outcome(l_log, cOperation, 'parse_sig_file', p_ret_code,
-                     CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_WARN ELSE MI_Logger.LEVEL_ERROR END,
-                     l_result_info);
+         log_Outcome(l_log, cOperation, 'parse_sig_file', p_ret_code, CASE WHEN p_ret_code = RET_OK THEN MI_Logger.LEVEL_WARN ELSE MI_Logger.LEVEL_ERROR END, l_result_info);
+         
       END prepare_Failure_Return;      
       
    BEGIN
+   
       l_log.enter_f (
          p_function_name => cOperation,
          p_message_text  => 'inf_id=54'
             || '; original_req_uuid=' || NVL(SUBSTR(p_original_req_uuid, 1, 100), '<NULL>')
-            || '; message_uuid=' || NVL(SUBSTR(p_message_uuid, 1, 100), '<NULL>')
-            || '; correlation_id=' || NVL(SUBSTR(p_correlation_id, 1, 100), '<NULL>')
-            || '; sig_type_id=' || NVL(SUBSTR(p_sig_Type_Id, 1, 100), '<NULL>')
-            || '; sig_id=' || NVL(SUBSTR(p_sig_Id, 1, 100), '<NULL>')
-            || '; sig_dt=' || NVL(TO_CHAR(p_sig_Dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF6'), '<NULL>')
+            || '; sig_type_id='       || NVL(SUBSTR(p_sig_Type_Id, 1, 100), '<NULL>')
+            || '; sig_id='            || NVL(SUBSTR(p_sig_Id, 1, 100), '<NULL>')
+            || '; sig_dt='            || NVL(TO_CHAR(p_sig_Dt, 'YYYY-MM-DD"T"HH24:MI:SS.FF6'), '<NULL>')
       );
 
       p_req_id            := NULL;
@@ -385,9 +398,10 @@ create or replace package body mi_0054_api is
       END IF;
 
       IF p_ret_info IS NOT NULL THEN
-         log_Outcome(l_log, cOperation, 'validation', p_ret_code, MI_Logger.LEVEL_WARN,
-                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
+         
+         log_Outcome(l_log, cOperation, 'validation', p_ret_code, MI_Logger.LEVEL_WARN, TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
          RETURN;
+         
       END IF;
 
       l_sig_id := MI_Utils.normalyze_Uuid(p_sig_Id);
@@ -423,7 +437,6 @@ create or replace package body mi_0054_api is
             p_name => l_own_savepoint,
             p_log  => l_log
          );
-            
 
          IF MI_Request_Api.exists_Original_Request(cInf54, l_original_req_uuid) THEN
             prepare_Duplicate_Return('ORIGIN');
@@ -504,10 +517,12 @@ create or replace package body mi_0054_api is
       MI_Transaction.create_Savepoint(l_xxi_savepoint);
 
       -- 3. Business module: регистрация сигнала
-      l_sig_Err := NULL;
-      l_in_xxi_call := TRUE;
-      l_sig_Ret := afd_Pkg.parse_Sig_File( p_cMessage => l_sig_Err, p_cJson => p_sig_payload );
-      l_in_xxi_call := FALSE;
+      l_sig_Err      := NULL;
+      l_in_xxi_call  := TRUE;
+      
+      l_sig_Ret      := afd_Pkg.parse_Sig_File( p_cMessage => l_sig_Err, p_cJson => p_sig_payload );
+      
+      l_in_xxi_call  := FALSE;
 
       IF l_sig_Ret IS NULL OR l_sig_Ret NOT IN (0, -1) THEN
       
@@ -527,7 +542,7 @@ create or replace package body mi_0054_api is
          prepare_Failure_Return (
             p_ret_code_value => RET_OK,
             p_error_code     => 'XXI_PARSE_SIG_FAILED',
-            p_info           => NVL(l_sig_Err, 'afd_Pkg.parse_Sig_File вернула -1 без сообщения')
+            p_info           => NVL( l_sig_Err, 'afd_Pkg.parse_Sig_File вернула -1 без сообщения' )
          );
 
          RETURN;
@@ -606,8 +621,8 @@ create or replace package body mi_0054_api is
          p_ret_code := RET_FAIL;
          p_ret_info := 'MI_0055_DUPLICATE_SIGNAL: signal already registered; sig_id=' || l_sig_id;
          l_log.context(p_inf_id => cInf55);
-         log_Outcome(l_log, cOperation, 'duplicate_signal', p_ret_code, MI_Logger.LEVEL_WARN,
-                     TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
+         log_Outcome(l_log, cOperation, 'duplicate_signal', p_ret_code, MI_Logger.LEVEL_WARN, TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info );
+
       END return_Duplicate;
 
       PROCEDURE export_Result(p_code IN NUMBER)
@@ -631,7 +646,9 @@ create or replace package body mi_0054_api is
             p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
          END IF;
       END export_Result;
+   
    BEGIN
+   
       l_log.enter_f (
          p_function_name => cOperation,
          p_message_text  => 'inf_id=55'
@@ -1029,10 +1046,11 @@ create or replace package body mi_0054_api is
 
       -- XXL читает ответ по REQ_ID из отдельной сессии.
       COMMIT;
+      
       l_own_savepoint := NULL;
-      p_req_id := l_req_id;
+      p_req_id        := l_req_id;
 
-      MI_MBus.send_Request(p_req_id => l_req_id, p_result => l_send_result);
+      MI_MBus.send_Request( p_req_id => l_req_id, p_result => l_send_result );
 
       MI_ResultCtx.export_Jdbc_Result(
          p_result       => l_send_result,
@@ -1055,7 +1073,7 @@ create or replace package body mi_0054_api is
          END;
 
       l_delivery_outcome := MI_ResultCtx.result_Value(l_send_result, 'delivery_outcome');
-      l_retry_safe := MI_ResultCtx.result_Value(l_send_result, 'retry_safe');
+      l_retry_safe       := MI_ResultCtx.result_Value(l_send_result, 'retry_safe');
       l_delivery_info :=
            CASE WHEN l_delivery_outcome IS NOT NULL
                 THEN '; delivery_outcome=' || SUBSTR(l_delivery_outcome, 1, 32) END
@@ -1066,7 +1084,7 @@ create or replace package body mi_0054_api is
          p_ret_info := SUBSTR(p_ret_info, 1, 4000 - LENGTH(l_delivery_info)) || l_delivery_info;
       END IF;
 
-      log_Send_Outcome(l_log, cOperation, p_ret_code, p_ret_info, l_send_result);
+      log_Send_Outcome( l_log, cOperation, p_ret_code, p_ret_info, l_send_result );
 
    EXCEPTION
       WHEN OTHERS THEN
