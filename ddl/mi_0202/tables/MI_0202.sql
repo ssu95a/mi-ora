@@ -6,11 +6,27 @@
 --    MI_REQ(REQ_ID);
 --    MI_PERSON(PERSON_ID);
 --    CUS(ICUSNUM);
+--    QDG_MF(IQDGIDENT);
 --    global sequence S_MI_ITM;
 --    tablespaces USERS and INDEXES.
 --
 -- This is a creation/model-import script, not a repeatable migration.
 
+-- SQL*Plus подставляет тип идентификатора договора из словаря целевой схемы.
+SET DEFINE ON
+COLUMN MI_0202_DOG_ID_TYPE NEW_VALUE MI_0202_DOG_ID_TYPE NOPRINT
+SELECT NVL(MAX(
+          CASE
+             WHEN DATA_PRECISION IS NULL AND DATA_SCALE IS NULL THEN 'NUMBER'
+             ELSE 'NUMBER(' || NVL(TO_CHAR(DATA_PRECISION, 'TM9'), '*')
+                  || ',' || TO_CHAR(NVL(DATA_SCALE, 0), 'TM9') || ')'
+          END
+       ), 'QDG_MF_IQDGIDENT_TYPE_REQUIRED') AS MI_0202_DOG_ID_TYPE
+  FROM ALL_TAB_COLUMNS
+ WHERE OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
+   AND TABLE_NAME = 'QDG_MF'
+   AND COLUMN_NAME = 'IQDGIDENT'
+   AND DATA_TYPE = 'NUMBER';
 
 CREATE TABLE MI_0202
 (
@@ -44,6 +60,12 @@ CREATE TABLE MI_0202
    MESSAGE_UUID      CHAR(36),
    ERROR_CODE        VARCHAR2(100),
 
+   DOG_ID            &MI_0202_DOG_ID_TYPE
+      CONSTRAINT UK_MI_0202__DOG_ID UNIQUE USING INDEX TABLESPACE INDEXES
+      CONSTRAINT FK_MI_0202__DOG_ID REFERENCES QDG_MF (IQDGIDENT),
+   CONTRACT_PDF      BLOB,
+   PDF_CREATED_AT    TIMESTAMP WITH TIME ZONE,
+
    CONSTRAINT CK_MI_0202__EXTERNAL_UUID
       CHECK (
          REGEXP_LIKE(
@@ -73,6 +95,8 @@ CREATE TABLE MI_0202
       CHECK (PAYLOAD IS JSON STRICT)
 )
 TABLESPACE USERS;
+UNDEFINE MI_0202_DOG_ID_TYPE
+COLUMN MI_0202_DOG_ID_TYPE CLEAR
 
 
 -------------------------------------------------------------------------------
@@ -194,3 +218,9 @@ COMMENT ON COLUMN MI_0202.MESSAGE_UUID IS
    'UUID сообщения, обработавшего элемент';
 COMMENT ON COLUMN MI_0202.ERROR_CODE IS
    'Код ошибки при обработке';
+COMMENT ON COLUMN MI_0202.DOG_ID IS
+   'Идентификатор договора социального вклада /QDG_MF.IQDGIDENT/';
+COMMENT ON COLUMN MI_0202.CONTRACT_PDF IS
+   'Готовый PDF договора социального вклада';
+COMMENT ON COLUMN MI_0202.PDF_CREATED_AT IS
+   'Дата и время сохранения PDF договора';

@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.0} {25.12.2026} Sulimov$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {27.12.2026} Sulimov$';
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
    RET_OK   CONSTANT PLS_INTEGER :=  0;
@@ -2081,6 +2081,7 @@ IS
       l_acc          ACC.CACCACC%TYPE;
       l_cur          ACC.CACCCUR%TYPE;
       l_rezerv_fact  NUMBER;
+      l_result       MI_ResultCtx.exec_Result_t;
    BEGIN
       p_account  := NULL;
       p_currency := NULL;
@@ -2192,7 +2193,7 @@ IS
       END;
 
       -- 4. Простановка КИГ (3/193 + 3/194), тарифов и отчётов
-      RETURN apply_Account_Kig_Trf_Rprt(
+      l_result := apply_Account_Kig_Trf_Rprt(
          p_item        => p_item,
          p_icusnum     => p_icusnum,
          p_acc         => l_acc,
@@ -2204,6 +2205,23 @@ IS
          p_report_id   => l_report_id,
          p_log         => p_log
       );
+
+      IF MI_ResultCtx.is_Failed(l_result) THEN
+         RETURN l_result;
+      END IF;
+
+      UPDATE MI_0202
+         SET DOG_ID = l_dog_id
+       WHERE ITM_ID = p_item.ITM_ID;
+
+      IF SQL%ROWCOUNT <> 1 THEN
+         RETURN failure_Result(
+            p_code => 'MI_0202_DOG_ID_NOT_UPDATED',
+            p_info => 'Не удалось сохранить договор ' || l_dog_id || ' для ITM_ID=' || p_item.ITM_ID
+         );
+      END IF;
+
+      RETURN l_result;
    END open_Social_Deposit;
 
 
