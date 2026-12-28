@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {28.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.4} {28.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -292,6 +292,7 @@ create or replace package body mi_0054_api is
       l_sig_Ret             NUMERIC;
       l_sig_Err             VARCHAR2(32767);
       l_in_xxi_call         BOOLEAN := FALSE;
+      l_xxi_call_context    VARCHAR2(1000);
 
       l_own_savePoint       DCL.T_Name;
       l_xxi_savePoint       DCL.T_Name;
@@ -517,12 +518,33 @@ create or replace package body mi_0054_api is
       MI_Transaction.create_Savepoint(l_xxi_savepoint);
 
       -- 3. Business module: регистрация сигнала
+      l_xxi_call_context := error_Context(cLayer_Xxi, cAfd_Location)
+         || 'sig_id=' || l_sig_id
+         || '; sig_type_id=' || MI_Utils.normalyze_Uuid(p_sig_Type_Id)
+         || '; original_req_uuid=' || l_original_req_uuid
+         || '; message_uuid=' || l_message_uuid
+         || '; payload_chars=' || TO_CHAR(DBMS_LOB.getlength(p_sig_payload));
+
+      l_log.info(
+         p_message_text => cAfd_Location || ': вызов',
+         p_action_code  => 'parse_sig_file_call',
+         p_details_text => TO_CLOB(l_xxi_call_context)
+      );
+
       l_sig_Err      := NULL;
       l_in_xxi_call  := TRUE;
       
       l_sig_Ret      := afd_Pkg.parse_Sig_File( p_cMessage => l_sig_Err, p_cJson => p_sig_payload );
       
       l_in_xxi_call  := FALSE;
+
+      l_log.log(
+         p_level        => CASE WHEN l_sig_Ret = 0 THEN MI_Logger.LEVEL_INFO ELSE MI_Logger.LEVEL_WARN END,
+         p_message_text => cAfd_Location || ': ret=' || NVL(TO_CHAR(l_sig_Ret), '<NULL>'),
+         p_action_code  => 'parse_sig_file_return',
+         p_details_text => TO_CLOB(l_xxi_call_context || CHR(10) || 'p_cMessage=')
+                           || NVL(l_sig_Err, '<NULL>')
+      );
 
       IF l_sig_Ret IS NULL OR l_sig_Ret NOT IN (0, -1) THEN
       
@@ -581,10 +603,8 @@ create or replace package body mi_0054_api is
             p_sqlcode       => SQLCODE,
             p_sqlerrm       => SQLERRM,
             p_action_code   => CASE WHEN l_in_xxi_call THEN 'parse_sig_file' ELSE 'process' END,
-            p_details_text  => TO_CLOB(error_Context(
-               CASE WHEN l_in_xxi_call THEN cLayer_Xxi ELSE cLayer_XxlOra END,
-               CASE WHEN l_in_xxi_call THEN cAfd_Location ELSE cOperation END
-            ))
+            p_details_text  => CASE WHEN l_in_xxi_call THEN TO_CLOB(l_xxi_call_context)
+                                    ELSE TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) END
          );
          MI_Transaction.rollback_Savepoint(l_own_savepoint, l_log);
          RAISE;
