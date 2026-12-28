@@ -2,7 +2,7 @@ create or replace package mi_0054_api is
 
    -- MI edo
    -- Гис фнти-фрод
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {26.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {28.12.2026} Sulimoff$';
 
    /* Версия */
    FUNCTION get_Version
@@ -942,7 +942,8 @@ create or replace package body mi_0054_api is
             p_info => 'SIGNAL_RESPONSE.payload must be valid JSON'
          );
       END IF;
-
+      
+      /*
       BEGIN
          SELECT r.CORRELATION_ID, r.REQ_ID
            INTO l_correlation_id, l_parent_Req_Id
@@ -958,7 +959,8 @@ create or replace package body mi_0054_api is
                         TO_CLOB(error_Context(cLayer_XxlOra, cOperation)) || p_ret_info);
             RETURN;
       END;
-
+      */
+      
       IF exists_Signal(l_sig_id) THEN
          prepare_Duplicate_Return;
          RETURN;
