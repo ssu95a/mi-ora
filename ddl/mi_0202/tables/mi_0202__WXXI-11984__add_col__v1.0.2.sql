@@ -1,4 +1,4 @@
--- 1. Перенос ORDER_ID из NUMBER в VARCHAR2(100) через временную колонку
+-- 1. РџРµСЂРµРЅРѕСЃ ORDER_ID РёР· NUMBER РІ VARCHAR2(100) С‡РµСЂРµР· РІСЂРµРјРµРЅРЅСѓСЋ РєРѕР»РѕРЅРєСѓ
 ALTER TABLE MI_0202 ADD (ORDER_ID_TMP VARCHAR2(100))
 /
 
@@ -22,10 +22,10 @@ ALTER TABLE MI_0202 RENAME COLUMN ORDER_ID_TMP TO ORDER_ID
 CREATE INDEX IX_MI_0202__ORDER_ID ON MI_0202 (ORDER_ID) TABLESPACE INDEXES
 /
 
-COMMENT ON COLUMN MI_0202.ORDER_ID IS 'Номер заявления на ЕПГУ'
+COMMENT ON COLUMN MI_0202.ORDER_ID IS 'РќРѕРјРµСЂ Р·Р°СЏРІР»РµРЅРёСЏ РЅР° Р•РџР“РЈ'
 /
 
--- 2. Добавление новых полей договора, счёта и печатной формы PDF
+-- 2. Р”РѕР±Р°РІР»РµРЅРёРµ РЅРѕРІС‹С… РїРѕР»РµР№ РґРѕРіРѕРІРѕСЂР°, СЃС‡С‘С‚Р° Рё РїРµС‡Р°С‚РЅРѕР№ С„РѕСЂРјС‹ PDF
 ALTER TABLE MI_0202 ADD (
    DOG_ID         NUMBER(10),
    ACC_NUM        VARCHAR2(25),
@@ -47,11 +47,11 @@ ALTER TABLE MI_0202 ADD CONSTRAINT FK_MI_0202__QDG_MF__DOG_ID
 CREATE INDEX IX_MI_0202__ACC_NUM ON MI_0202 (ACC_NUM) TABLESPACE INDEXES
 /
 
-COMMENT ON COLUMN MI_0202.DOG_ID IS 'ID договора социального вклада /QDG_MF/'
+COMMENT ON COLUMN MI_0202.DOG_ID IS 'ID РґРѕРіРѕРІРѕСЂР° СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° /QDG_MF/'
 /
-COMMENT ON COLUMN MI_0202.ACC_NUM IS 'Номер открытого или зарезервированного счёта /ACC/'
+COMMENT ON COLUMN MI_0202.ACC_NUM IS 'РќРѕРјРµСЂ РѕС‚РєСЂС‹С‚РѕРіРѕ РёР»Рё Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРЅРѕРіРѕ СЃС‡С‘С‚Р° /ACC/'
 /
-COMMENT ON COLUMN MI_0202.CONTRACT_PDF IS 'Печатная форма договора в формате PDF'
+COMMENT ON COLUMN MI_0202.CONTRACT_PDF IS 'РџРµС‡Р°С‚РЅР°СЏ С„РѕСЂРјР° РґРѕРіРѕРІРѕСЂР° РІ С„РѕСЂРјР°С‚Рµ PDF'
 /
-COMMENT ON COLUMN MI_0202.PDF_CREATED_AT IS 'Дата и время формирования PDF договора'
+COMMENT ON COLUMN MI_0202.PDF_CREATED_AT IS 'Р”Р°С‚Р° Рё РІСЂРµРјСЏ С„РѕСЂРјРёСЂРѕРІР°РЅРёСЏ PDF РґРѕРіРѕРІРѕСЂР°'
 /
