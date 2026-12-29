@@ -2,7 +2,7 @@ CREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.2.3} {28.12.2026} Sukhotina$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.3.0} {29.12.2026} Sukhotina$';
 
    RET_FAIL CONSTANT PLS_INTEGER := -1;
    RET_OK   CONSTANT PLS_INTEGER :=  0;
@@ -92,6 +92,26 @@ IS
       p_itm_id IN MI_0202.ITM_ID%TYPE
    )
       RETURN CLOB;
+
+   /*
+      Формирование и постановка в очередь (MI_RSP) уведомления клиенту
+      по справочнику MI_0202_NTF.
+
+      Идентификация заявки выполняется по одному из параметров:
+      p_itm_id, p_dog_id (поиск в MI_0202.DOG_ID) или p_acc_num (поиск в MI_0202.ACC_NUM).
+   */
+   PROCEDURE send_Notification (
+      p_type_cd        IN  MI_0202_NTM.TYPE_CD%TYPE,
+      p_inum           IN  MI_0202_NTM.INUM%TYPE,
+      p_itm_id         IN  MI_0202.ITM_ID%TYPE     DEFAULT NULL,
+      p_dog_id         IN  MI_0202.DOG_ID%TYPE     DEFAULT NULL,
+      p_acc_num        IN  MI_0202.ACC_NUM%TYPE    DEFAULT NULL,
+      p_reject_reason  IN  VARCHAR2                DEFAULT NULL,
+      p_extra_json     IN  VARCHAR2                DEFAULT NULL,
+      p_rsp_id         OUT MI_RSP.RSP_ID%TYPE,
+      p_ret_code       OUT NUMBER,
+      p_ret_info       OUT VARCHAR2
+   );
 
 END MI_0202_Api;
 /
@@ -257,14 +277,15 @@ IS
    IS
       l_full_info VARCHAR2(4000);
    BEGIN
-      l_full_info := p_info
+      l_full_info := SUBSTR(p_info, 1, 3900)
          || CASE WHEN p_icusnum IS NOT NULL THEN ' [icusnum=' || p_icusnum || ']' ELSE '' END
          || CASE WHEN p_acc IS NOT NULL THEN ' [acc=' || p_acc || ']' ELSE '' END;
 
       p_log.error(
-         p_message_text => l_full_info,
+         p_message_text => SUBSTR(l_full_info, 1, 1000),
          p_action_code  => p_action_code,
-         p_details_text => NVL(p_details, TO_CLOB('code=' || p_code || '; ' || l_full_info))
+         p_details_text => TO_CLOB('code=' || p_code || '; ' || l_full_info)
+                           || CASE WHEN p_details IS NOT NULL THEN TO_CLOB(CHR(10)) || p_details ELSE NULL END
       );
 
       RETURN failure_Result(
@@ -2776,6 +2797,367 @@ IS
       );
    END open_Social_Product;
    */
+   
+   FUNCTION render_Notification_Text (
+      p_template       IN VARCHAR2,
+      p_item           IN MI_0202%ROWTYPE,
+      p_person         IN MI_PERSON%ROWTYPE,
+      p_reject_reason  IN VARCHAR2 DEFAULT NULL,
+      p_extra_json     IN VARCHAR2 DEFAULT NULL
+   )
+      RETURN VARCHAR2
+   IS
+      l_text          VARCHAR2(32767) := p_template;
+      l_client_name   VARCHAR2(200);
+      l_bank_name     VARCHAR2(500);
+      l_dog_num       VARCHAR2(100);
+      l_dog_date      VARCHAR2(20);
+      l_dog_end_date  VARCHAR2(20);
+      l_prc_acc       VARCHAR2(30);
+      l_date_10d      VARCHAR2(20);
+
+      l_ext_sum       VARCHAR2(50);
+      l_ext_rate      VARCHAR2(50);
+      l_ext_new_rate  VARCHAR2(50);
+      l_ext_concl_dt  VARCHAR2(20);
+      l_ext_end_dt    VARCHAR2(20);
+      l_ext_new_end   VARCHAR2(20);
+      l_ext_prol_dt   VARCHAR2(20);
+      l_ext_chg_dt    VARCHAR2(20);
+      l_ext_ret_acc   VARCHAR2(30);
+      l_ext_tariff    VARCHAR2(250);
+   BEGIN
+      IF l_text IS NULL THEN
+         RETURN NULL;
+      END IF;
+
+      l_client_name := TRIM(
+         NVL(p_person.FIRST_NAME, '') ||
+         CASE WHEN p_person.MIDDLE_NAME IS NOT NULL THEN ' ' || p_person.MIDDLE_NAME ELSE '' END
+      );
+
+      l_bank_name := NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'BANK_NAME', ''), ''), 'Банк');
+
+      -- 3. Данные договора вклада из QDG (если есть DOG_ID)
+      IF p_item.DOG_ID IS NOT NULL THEN
+         BEGIN
+            SELECT TO_CHAR(q.IQDGNUM),
+                   TO_CHAR(q.DQDGBEG, 'DD.MM.YYYY'),
+                   TO_CHAR(q.DQDGEND, 'DD.MM.YYYY'),
+                   TO_CHAR(q.DQDGPODP + 10, 'DD.MM.YYYY'),
+                   q.CQDGACCPRCOUT
+              INTO l_dog_num,
+                   l_dog_date,
+                   l_dog_end_date,
+                   l_date_10d,
+                   l_prc_acc
+              FROM QDG q
+             WHERE q.IQDGIDENT = p_item.DOG_ID;
+         EXCEPTION
+            WHEN OTHERS THEN
+               NULL;
+         END;
+      END IF;
+
+      -- Если номера договора/дат ещё нет в QDG (например, для счёта или неподписанного договора)
+      l_dog_num  := NVL(l_dog_num, NVL(p_item.ACC_NUM, p_item.ORDER_ID));
+      l_dog_date := NVL(l_dog_date, TO_CHAR(CAST(p_item.CREATED_AT AS DATE), 'DD.MM.YYYY'));
+      l_date_10d := NVL(l_date_10d, TO_CHAR(CAST(p_item.CREATED_AT AS DATE) + 10, 'DD.MM.YYYY'));
+
+      IF p_extra_json IS NOT NULL AND is_Json_Object(TO_CLOB(p_extra_json)) THEN
+         SELECT JSON_VALUE(p_extra_json, '$.sum'           RETURNING VARCHAR2(50)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.rate'          RETURNING VARCHAR2(50)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.new_rate'      RETURNING VARCHAR2(50)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.conclude_date' RETURNING VARCHAR2(20)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.end_date'      RETURNING VARCHAR2(20)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.new_end_date'  RETURNING VARCHAR2(20)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.prolong_date'  RETURNING VARCHAR2(20)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.change_date'   RETURNING VARCHAR2(20)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.return_acc'    RETURNING VARCHAR2(30)  NULL ON ERROR),
+                JSON_VALUE(p_extra_json, '$.new_tariff'    RETURNING VARCHAR2(250) NULL ON ERROR)
+           INTO l_ext_sum, l_ext_rate, l_ext_new_rate, l_ext_concl_dt,
+                l_ext_end_dt, l_ext_new_end, l_ext_prol_dt, l_ext_chg_dt,
+                l_ext_ret_acc, l_ext_tariff
+           FROM dual;
+      END IF;
+
+      l_text := REPLACE(l_text, '(Номер_Заявки)',         NVL(p_item.ORDER_ID, ''));
+      l_text := REPLACE(l_text, '(Дата_Заявки)',          TO_CHAR(CAST(p_item.CREATED_AT AS DATE), 'DD.MM.YYYY'));
+      l_text := REPLACE(l_text, '(Имя_Отчество)',         NVL(l_client_name, 'Клиент'));
+      l_text := REPLACE(l_text, '(Наименование_Банка)',   l_bank_name);
+      l_text := REPLACE(l_text, '(Номер_Договора)',       NVL(l_dog_num, ''));
+      l_text := REPLACE(l_text, '(Дата_Договора)',        NVL(l_dog_date, ''));
+      l_text := REPLACE(l_text, '(Номер_Счета)',          NVL(p_item.ACC_NUM, ''));
+      l_text := REPLACE(l_text, '(Номер_Счета_Вклада)',   NVL(p_item.ACC_NUM, ''));
+      l_text := REPLACE(l_text, '(Дата_10_Дней)',         NVL(l_date_10d, ''));
+      l_text := REPLACE(l_text, '(Сумма_Вклада)',         NVL(l_ext_sum, ''));
+      l_text := REPLACE(l_text, '(Ставка)',               NVL(l_ext_rate, ''));
+      l_text := REPLACE(l_text, '(Новая_Ставка)',         NVL(l_ext_new_rate, ''));
+      l_text := REPLACE(l_text, '(Дата_Заключения)',      NVL(l_ext_concl_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
+      l_text := REPLACE(l_text, '(Дата_Окончания)',       NVL(NVL(l_ext_end_dt, l_dog_end_date), ''));
+      l_text := REPLACE(l_text, '(Новая_Дата_Окончания)', NVL(l_ext_new_end, ''));
+      l_text := REPLACE(l_text, '(Дата_Продления)',       NVL(l_ext_prol_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
+      l_text := REPLACE(l_text, '(Дата_Изменения)',       NVL(l_ext_chg_dt, ''));
+      l_text := REPLACE(l_text, '(Счет_Процентов)',       NVL(l_prc_acc, ''));
+      l_text := REPLACE(l_text, '(Счет_Возврата)',        NVL(NVL(l_ext_ret_acc, l_prc_acc), ''));
+      l_text := REPLACE(l_text, '(Новый_Тариф)',          NVL(l_ext_tariff, ''));
+      l_text := REPLACE(l_text, '(Причина_Отказа)',       NVL(p_reject_reason, NVL(DBMS_LOB.SUBSTR(p_item.CRES_INFO, 1000, 1), 'Отказ Банка')));
+
+      RETURN SUBSTR(l_text, 1, 2000);
+   END render_Notification_Text;
+
+   FUNCTION send_Notification_Impl (
+      p_type_cd        IN MI_0202_NTM.TYPE_CD%TYPE,
+      p_inum           IN MI_0202_NTM.INUM%TYPE,
+      p_itm_id         IN MI_0202.ITM_ID%TYPE     DEFAULT NULL,
+      p_dog_id         IN MI_0202.DOG_ID%TYPE     DEFAULT NULL,
+      p_acc_num        IN MI_0202.ACC_NUM%TYPE    DEFAULT NULL,
+      p_reject_reason  IN VARCHAR2                DEFAULT NULL,
+      p_extra_json     IN VARCHAR2                DEFAULT NULL
+   )
+      RETURN MI_ResultCtx.exec_Result_t
+   IS
+      PRAGMA AUTONOMOUS_TRANSACTION;
+
+      l_target_itm_id  MI_0202.ITM_ID%TYPE := p_itm_id;
+      l_item           MI_0202%ROWTYPE;
+      l_person         MI_PERSON%ROWTYPE;
+      l_links          P2A_Row_List_t;
+      l_addresses      Address_Row_List_t;
+
+      l_ntf_row        MI_0202_NTM%ROWTYPE;
+      l_use_full       BOOLEAN;
+      l_raw_tpl        VARCHAR2(2000);
+      l_msg_text       VARCHAR2(2000);
+      l_event_code     VARCHAR2(30);
+
+      l_rsp_res        MI_ResultCtx.exec_Result_t;
+      l_ready_res      MI_ResultCtx.exec_Result_t;
+      l_rsp_id         MI_RSP.RSP_ID%TYPE;
+      l_rsp_payload    CLOB;
+
+      l_log            MI_Logger_T := g_log;
+      l_result         MI_ResultCtx.exec_Result_t;
+      l_mbus_res       MI_ResultCtx.exec_Result_t;
+
+   BEGIN
+      IF l_target_itm_id IS NULL AND p_dog_id IS NOT NULL THEN
+         SELECT MAX(ITM_ID)
+           INTO l_target_itm_id
+           FROM MI_0202
+          WHERE DOG_ID = p_dog_id;
+      END IF;
+
+      IF l_target_itm_id IS NULL AND p_acc_num IS NOT NULL THEN
+         SELECT MAX(ITM_ID)
+           INTO l_target_itm_id
+           FROM MI_0202
+          WHERE ACC_NUM = p_acc_num;
+      END IF;
+
+      IF l_target_itm_id IS NULL THEN
+         ROLLBACK;
+         RETURN log_And_Fail(
+            p_log         => l_log,
+            p_code        => 'MI_0202_NTM_ITEM_NOT_FOUND',
+            p_info        => 'Не найдена заявка MI_0202 для отправки уведомления (type=' || p_type_cd || ', inum=' || p_inum
+                             || ', dog_id=' || NVL(TO_CHAR(p_dog_id), 'NULL') || ', acc_num=' || NVL(p_acc_num, 'NULL') || ')',
+            p_action_code => 'notify'
+         );
+      END IF;
+
+      get_Item_Row(
+         p_itm_id    => l_target_itm_id,
+         p_item      => l_item,
+         p_person    => l_person,
+         p_links     => l_links,
+         p_addresses => l_addresses
+      );
+
+      l_log.context(
+         p_inf_id  => cInf_Id,
+         p_req_id  => l_item.REQ_ID,
+         p_itm_id  => l_target_itm_id,
+         p_icusnum => l_item.ICUSNUM
+      );
+
+      BEGIN
+         SELECT *
+           INTO l_ntf_row
+           FROM MI_0202_NTM
+          WHERE TYPE_CD = p_type_cd
+            AND INUM    = p_inum;
+      EXCEPTION
+         WHEN NO_DATA_FOUND THEN
+            ROLLBACK;
+            RETURN log_And_Fail(
+               p_log         => l_log,
+               p_code        => 'MI_0202_NTM_TEMPLATE_NOT_FOUND',
+               p_info        => 'Не найден шаблон уведомления в MI_0202_NTM для TYPE_CD=' || p_type_cd || ', INUM=' || p_inum,
+               p_action_code => 'notify',
+               p_icusnum     => l_item.ICUSNUM,
+               p_acc         => l_item.ACC_NUM
+            );
+      END;
+
+      l_use_full := MI_Utils.to_Bool(MI_prp.get_Wsp_Property(202, 'NTF_USE_FULL_TEXT', 'false'));
+      l_raw_tpl  := CASE WHEN l_use_full THEN l_ntf_row.TEXT_EXT ELSE l_ntf_row.TEXT END;
+
+      l_msg_text := render_Notification_Text(
+         p_template      => l_raw_tpl,
+         p_item          => l_item,
+         p_person        => l_person,
+         p_reject_reason => p_reject_reason,
+         p_extra_json    => p_extra_json
+      );
+
+      l_event_code := TRIM(p_type_cd) || '_' || TO_CHAR(p_inum);
+
+      l_log.info(
+         p_message_text => 'Формирование уведомления ' || l_event_code || ' (ntf_cd=' || l_ntf_row.NTF_CD || ', full=' || CASE WHEN l_use_full THEN 'Y' ELSE 'N' END || ')',
+         p_action_code  => 'notify',
+         p_details_text => TO_CLOB(l_msg_text)
+      );
+
+      l_rsp_payload := TO_CLOB(
+         '{'
+         || '"event_code":' || json_String(l_event_code)
+         || ',"ntf_cd":'    || json_String(TRIM(l_ntf_row.NTF_CD))
+         || ',"order_id":'  || json_String(l_item.ORDER_ID)
+         || ',"dog_id":'    || CASE WHEN l_item.DOG_ID IS NULL THEN 'null' ELSE TO_CHAR(l_item.DOG_ID, 'TM9') END
+         || ',"acc_num":'   || json_String(l_item.ACC_NUM)
+         || ',"comment":'   || json_String(l_msg_text)
+         || '}'
+      );
+
+      l_rsp_res := MI_Response_Api.create_Response(
+         p_req_id      => l_item.REQ_ID,
+         p_itm_id      => l_target_itm_id,
+         p_category_cd => TRIM(l_ntf_row.NTF_CD),
+         p_result_code => l_event_code,
+         p_result_info => l_msg_text,
+         p_payload     => l_rsp_payload
+      );
+
+      IF MI_ResultCtx.is_Failed(l_rsp_res) THEN
+         ROLLBACK;
+         RETURN failure_From_Cause(
+            p_code  => 'MI_0202_NTM_CREATE_RSP_FAILED',
+            p_info  => 'Ошибка создания ответа в MI_Response_Api для уведомления ' || l_event_code,
+            p_cause => l_rsp_res
+         );
+      END IF;
+
+      l_rsp_id := MI_ResultCtx.result_Number(p_result => l_rsp_res, p_name => 'rsp_id');
+
+      l_ready_res := MI_Response_Api.to_Ready(p_rsp_id => l_rsp_id);
+
+      IF MI_ResultCtx.is_Failed(l_ready_res) THEN
+         ROLLBACK;
+         RETURN failure_From_Cause(
+            p_code  => 'MI_0202_NTM_READY_FAILED',
+            p_info  => 'Ошибка перевода уведомления rsp_id=' || l_rsp_id || ' в статус READY',
+            p_cause => l_ready_res
+         );
+      END IF;
+
+      COMMIT;
+
+      l_log.info(
+         p_message_text => 'Уведомление ' || l_event_code || ' поставлено в очередь READY: rsp_id=' || l_rsp_id || ', отправка через MI_mbus.send_Response',
+         p_action_code  => 'notify'
+      );
+
+      -- Отправляем готовое READY-уведомление в шину сообщений
+      MI_mbus.send_Response(
+         p_rsp_id => l_rsp_id,
+         p_result => l_mbus_res
+      );
+
+      IF MI_ResultCtx.is_Failed(l_mbus_res) THEN
+         l_result := log_And_Fail(
+            p_log         => l_log,
+            p_code        => 'MI_0202_NTM_MBUS_SEND_FAILED',
+            p_info        => 'Ошибка отправки в шину MI_mbus.send_Response: [' || l_mbus_res.result_code || '] ' || l_mbus_res.result_info,
+            p_action_code => 'notify',
+            p_icusnum     => l_item.ICUSNUM,
+            p_acc         => l_item.ACC_NUM,
+            p_details     => l_mbus_res.result_details
+         );
+         COMMIT;
+         RETURN l_result;
+      END IF;
+
+      l_log.info(
+         p_message_text => 'Уведомление ' || l_event_code || ' отправлено в шину (MI_mbus): rsp_id=' || l_rsp_id,
+         p_action_code  => 'notify'
+      );
+
+      COMMIT;
+
+      l_result := success_Result(
+         p_code   => 'MI_0202_NTM_SENT',
+         p_info   => 'Уведомление ' || l_event_code || ' сформировано и отправлено (rsp_id=' || l_rsp_id || ')',
+         p_req_id => l_item.REQ_ID,
+         p_itm_id => l_target_itm_id
+      );
+      MI_ResultCtx.put_Number(l_result, 'rsp_id', l_rsp_id);
+
+      RETURN l_result;
+
+   EXCEPTION
+      WHEN OTHERS THEN
+         ROLLBACK;
+         l_result := log_And_Fail(
+            p_log         => l_log,
+            p_code        => 'MI_0202_NTM_UNEXPECTED_ERROR',
+            p_info        => 'Непредвиденная ошибка при формировании уведомления: ' || SQLERRM,
+            p_action_code => 'notify',
+            p_details     => TO_CLOB(DBMS_UTILITY.FORMAT_ERROR_BACKTRACE)
+         );
+         COMMIT;
+         RETURN l_result;
+   END send_Notification_Impl;
+
+   PROCEDURE send_Notification (
+      p_type_cd        IN  MI_0202_NTM.TYPE_CD%TYPE,
+      p_inum           IN  MI_0202_NTM.INUM%TYPE,
+      p_itm_id         IN  MI_0202.ITM_ID%TYPE     DEFAULT NULL,
+      p_dog_id         IN  MI_0202.DOG_ID%TYPE     DEFAULT NULL,
+      p_acc_num        IN  MI_0202.ACC_NUM%TYPE    DEFAULT NULL,
+      p_reject_reason  IN  VARCHAR2                DEFAULT NULL,
+      p_extra_json     IN  VARCHAR2                DEFAULT NULL,
+      p_rsp_id         OUT MI_RSP.RSP_ID%TYPE,
+      p_ret_code       OUT NUMBER,
+      p_ret_info       OUT VARCHAR2
+   )
+   IS
+      l_res MI_ResultCtx.exec_Result_t;
+   BEGIN
+      p_rsp_id   := NULL;
+      p_ret_code := RET_FAIL;
+      p_ret_info := NULL;
+
+      l_res := send_Notification_Impl(
+         p_type_cd       => p_type_cd,
+         p_inum          => p_inum,
+         p_itm_id        => p_itm_id,
+         p_dog_id        => p_dog_id,
+         p_acc_num       => p_acc_num,
+         p_reject_reason => p_reject_reason,
+         p_extra_json    => p_extra_json
+      );
+
+      p_rsp_id := MI_ResultCtx.result_Number(p_result => l_res, p_name => 'rsp_id');
+
+      MI_ResultCtx.export_Jdbc_Result(
+         p_result       => l_res,
+         p_success_code => RET_OK,
+         p_failure_code => RET_FAIL,
+         p_ret_code     => p_ret_code,
+         p_ret_info     => p_ret_info
+      );
+   END send_Notification;
 
    /*
       Полный цикл обработки заявления 0202:
@@ -3008,26 +3390,28 @@ IS
       p_ret_info               OUT VARCHAR2
    )
    IS
-      l_request_result  MI_ResultCtx.exec_Result_t;
-      l_item_result     MI_ResultCtx.exec_Result_t;
-      l_result          MI_ResultCtx.exec_Result_t;
+      l_request_result      MI_ResultCtx.exec_Result_t;
+      l_item_result         MI_ResultCtx.exec_Result_t;
+      l_result              MI_ResultCtx.exec_Result_t;
+      l_ntf_result          MI_ResultCtx.exec_Result_t;
 
-      l_req_id          MI_REQ.REQ_ID%TYPE;
-      l_itm_id          MI_0202.ITM_ID%TYPE;
-      l_fps_result      VARCHAR2(4000);
+      l_req_id              MI_REQ.REQ_ID%TYPE;
+      l_itm_id              MI_0202.ITM_ID%TYPE;
+      l_fps_result          VARCHAR2(4000);
+      l_agr_type            MI_0202.AGREEMENT_TYPE%TYPE;
+      l_ntf_type_cd         MI_0202_NTM.TYPE_CD%TYPE;
+      l_error_code          MI_0202.ERROR_CODE%TYPE;
+      l_reject_reason       VARCHAR2(2000);
 
-      l_savepoint_name  DCL.T_Name;
+      l_savepoint_name      DCL.T_Name;
       l_biz_savepoint_name  DCL.T_Name;
-      l_is_business_reject  BOOLEAN := FALSE;
+      l_item_created        BOOLEAN := FALSE;
+      l_phase               VARCHAR2(30) := 'validate';
+      l_sqlcode             PLS_INTEGER;
+      l_sqlerrm             VARCHAR2(2000);
 
-      l_phase           VARCHAR2(30) := 'validate';
-      l_sqlcode         PLS_INTEGER;
-      l_sqlerrm         VARCHAR2(2000);
-
-      l_log             MI_Logger_T := g_log;
-
+      l_log                 MI_Logger_T := g_log;
    BEGIN
-
       p_req_id   := NULL;
       p_itm_id   := NULL;
       p_ret_code := RET_FAIL;
@@ -3053,17 +3437,14 @@ IS
       END IF;
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
-
-         MI_ResultCtx.export_Jdbc_Result (
-            p_result        => l_result,
-            p_success_code  => RET_OK,
-            p_failure_code  => RET_FAIL,
-            p_ret_code      => p_ret_code,
-            p_ret_info      => p_ret_info
+         MI_ResultCtx.export_Jdbc_Result(
+            p_result       => l_result,
+            p_success_code => RET_OK,
+            p_failure_code => RET_FAIL,
+            p_ret_code     => p_ret_code,
+            p_ret_info     => p_ret_info
          );
-
          RETURN;
-
       END IF;
 
       MI_Transaction.create_Savepoint( l_savepoint_name );
@@ -3080,31 +3461,27 @@ IS
          );
 
       IF MI_ResultCtx.is_Failed(l_request_result) THEN
-
          l_result :=
             failure_From_Cause(
                p_code  => 'MI_0202_REQUEST_HEADER_FAILED',
                p_info  => 'Не удалось создать MI_REQ для MI_0202',
                p_cause => l_request_result
             );
-
       ELSE
-
          l_req_id :=
-            MI_ResultCtx.result_Number (
+            MI_ResultCtx.result_Number(
                p_result => l_request_result,
                p_name   => 'req_id'
             );
 
          IF l_req_id IS NULL THEN
             l_result :=
-               failure_From_Cause (
+               failure_From_Cause(
                   p_code  => 'MI_0202_REQ_ID_MISSING',
                   p_info  => 'MI_Request_Api did not return req_id',
                   p_cause => l_request_result
                );
          ELSE
-
             l_phase := 'create_item';
 
             l_item_result :=
@@ -3114,7 +3491,6 @@ IS
                );
 
             IF MI_ResultCtx.is_Failed(l_item_result) THEN
-
                l_result :=
                   failure_From_Cause(
                      p_code  => 'MI_0202_ITEM_FAILED',
@@ -3122,7 +3498,6 @@ IS
                      p_cause => l_item_result
                   );
             ELSE
-
                l_itm_id :=
                   MI_ResultCtx.result_Number(
                      p_result => l_item_result,
@@ -3137,7 +3512,8 @@ IS
                         p_cause => l_item_result
                      );
                ELSE
-                  -- Второй savepoint: фиксируем сохранённые MI_REQ, MI_0202, MI_PERSON, MI_ADDR
+                  l_item_created := TRUE;
+
                   MI_Transaction.create_Savepoint( l_biz_savepoint_name );
 
                   l_phase  := 'process_social_account';
@@ -3148,8 +3524,6 @@ IS
 
                   IF MI_ResultCtx.is_Success(l_result) THEN
                      l_fps_result := l_result.result_info;
-                  ELSIF l_result.result_code IN ('MI_0202_CLIENT_NOT_FOUND', 'MI_0202_DICT_CHECK_REJECTED') THEN
-                     l_is_business_reject := TRUE;
                   END IF;
                END IF;
             END IF;
@@ -3158,38 +3532,31 @@ IS
 
       IF MI_ResultCtx.is_Failed(l_result) THEN
 
-         IF l_is_business_reject THEN
-            -- Откатываем только бизнес-операцию XXI (привязку клиента, счёт/договор, атрибуты)
+         IF l_item_created THEN
             MI_Transaction.rollback_Savepoint(
                p_name => l_biz_savepoint_name,
                p_log  => l_log
             );
 
-            -- Фиксируем штатный отказ в MI_0202 и закрываем заголовок MI_REQ со статусом DONE
+            IF l_result.result_code IN ('MI_0202_CLIENT_NOT_FOUND', 'MI_0202_DICT_CHECK_REJECTED', 'MI_0202_DUPLICATE_PRODUCT', 'MI_0202_UNKNOWN_PRODUCT_TYPE') THEN
+               l_error_code := l_result.result_code;
+            ELSE
+               l_error_code := 'TECH_ERROR';
+            END IF;
+
+            l_reject_reason := l_result.result_info;
+
             UPDATE MI_0202
                SET IRES_CODE  = RET_FAIL,
-                   ERROR_CODE = l_result.result_code,
-                   CRES_INFO  = l_result.result_info,
+                   ERROR_CODE = l_error_code,
+                   CRES_INFO  = l_reject_reason,
                    TRES_TIME  = SYSTIMESTAMP
              WHERE ITM_ID     = l_itm_id;
 
             UPDATE MI_REQ
                SET STATUS_CD  = MI_Request_Api.STATUS_DONE
              WHERE REQ_ID     = l_req_id;
-
-            l_log.context(
-               p_inf_id         => cInf_Id,
-               p_req_id         => l_req_id,
-               p_itm_id         => l_itm_id,
-               p_correlation_id => p_correlation_id
-            );
-
-            l_log.info(
-               p_message_text => 'MI_0202 business reject saved: code=' || l_result.result_code || ', info=' || l_result.result_info,
-               p_action_code  => 'business_reject'
-            );
          ELSE
-            -- Полный откат при технических/системных ошибках
             MI_Transaction.rollback_Savepoint(
                p_name => l_savepoint_name,
                p_log  => l_log
@@ -3198,21 +3565,30 @@ IS
             l_req_id := NULL;
             l_itm_id := NULL;
          END IF;
+      ELSE
+         UPDATE MI_0202
+            SET IRES_CODE = RET_OK,
+                CRES_INFO = l_fps_result,
+                TRES_TIME = SYSTIMESTAMP
+          WHERE ITM_ID    = l_itm_id;
+
+         UPDATE MI_REQ
+            SET STATUS_CD = MI_Request_Api.STATUS_DONE
+          WHERE REQ_ID    = l_req_id;
       END IF;
 
       p_req_id := l_req_id;
       p_itm_id := l_itm_id;
 
       MI_ResultCtx.export_Jdbc_Result(
-         p_result        => l_result,
-         p_success_code  => RET_OK,
-         p_failure_code  => RET_FAIL,
-         p_ret_code      => p_ret_code,
-         p_ret_info      => p_ret_info
+         p_result       => l_result,
+         p_success_code => RET_OK,
+         p_failure_code => RET_FAIL,
+         p_ret_code     => p_ret_code,
+         p_ret_info     => p_ret_info
       );
 
       IF MI_ResultCtx.is_Success(l_result) THEN
-
          p_ret_info := l_fps_result;
 
          l_log.context(
@@ -3226,38 +3602,118 @@ IS
             p_message_text => 'MI_0202 request applied',
             p_action_code  => 'apply'
          );
+      END IF;
 
+      COMMIT;
+
+      IF l_item_created AND l_itm_id IS NOT NULL THEN
+         BEGIN
+            SELECT AGREEMENT_TYPE
+              INTO l_agr_type
+              FROM MI_0202
+             WHERE ITM_ID = l_itm_id;
+
+            l_ntf_type_cd := CASE
+               WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'вклад') > 0
+                 OR INSTR(LOWER(NVL(l_agr_type, '')), 'deposit') > 0 THEN 'D'
+               ELSE 'A'
+            END;
+
+            IF MI_ResultCtx.is_Success(l_result) THEN
+               l_ntf_result := send_Notification_Impl(
+                  p_type_cd => l_ntf_type_cd,
+                  p_inum    => 1,
+                  p_itm_id  => l_itm_id
+               );
+            ELSE
+               l_ntf_result := send_Notification_Impl(
+                  p_type_cd       => l_ntf_type_cd,
+                  p_inum          => 3,
+                  p_itm_id        => l_itm_id,
+                  p_reject_reason => l_reject_reason
+               );
+            END IF;
+
+            IF MI_ResultCtx.is_Failed(l_ntf_result) THEN
+               l_log.error(
+                  p_message_text => 'Не удалось сформировать синхронное уведомление: ' || l_ntf_result.result_info,
+                  p_action_code  => 'notify'
+               );
+            END IF;
+         EXCEPTION
+            WHEN OTHERS THEN
+               l_log.error(
+                  p_message_text => 'Ошибка при отправке синхронного уведомления после COMMIT: ' || SQLERRM,
+                  p_action_code  => 'notify',
+                  p_details_text => TO_CLOB(DBMS_UTILITY.FORMAT_ERROR_BACKTRACE)
+               );
+         END;
       END IF;
 
    EXCEPTION
       WHEN MI_Transaction.savepoint_Failed_Exc THEN
-         MI_Transaction.rollback_Savepoint(l_savepoint_name, l_log);
+         ROLLBACK;
          RAISE;
 
       WHEN OTHERS THEN
          l_sqlcode := SQLCODE;
          l_sqlerrm := SQLERRM;
 
-         MI_Transaction.rollback_Savepoint( l_savepoint_name, l_log );
+         IF l_item_created THEN
+            MI_Transaction.rollback_Savepoint( l_biz_savepoint_name, l_log );
 
-         p_req_id   := NULL;
-         p_itm_id   := NULL;
+            UPDATE MI_0202
+               SET IRES_CODE  = RET_FAIL,
+                   ERROR_CODE = 'TECH_ERROR',
+                   CRES_INFO  = l_sqlerrm,
+                   TRES_TIME  = SYSTIMESTAMP
+             WHERE ITM_ID     = l_itm_id;
+
+            UPDATE MI_REQ
+               SET STATUS_CD  = MI_Request_Api.STATUS_DONE
+             WHERE REQ_ID     = l_req_id;
+
+            COMMIT;
+
+            BEGIN
+               SELECT AGREEMENT_TYPE INTO l_agr_type FROM MI_0202 WHERE ITM_ID = l_itm_id;
+               l_ntf_type_cd := CASE
+                  WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'вклад') > 0
+                     OR INSTR(LOWER(NVL(l_agr_type, '')), 'deposit') > 0 THEN 'D'
+                        ELSE 'A'
+               END;
+               
+               l_ntf_result := send_Notification_Impl(
+                  p_type_cd       => l_ntf_type_cd,
+                  p_inum          => 3,
+                  p_itm_id        => l_itm_id,
+                  p_reject_reason => l_sqlerrm
+               );
+               
+               IF MI_ResultCtx.is_Failed(l_ntf_result) THEN
+                  l_log.error(
+                     p_message_text => 'Не удалось сформировать уведомление о технической ошибке: ' || l_ntf_result.result_info,
+                     p_action_code  => 'notify'
+                  );
+               END IF;
+            EXCEPTION
+               WHEN OTHERS THEN NULL;
+               END;
+         ELSE
+            ROLLBACK;
+            l_req_id := NULL;
+            l_itm_id := NULL;
+         END IF;
+         
+         p_req_id   := l_req_id;
+         p_itm_id   := l_itm_id;
          p_ret_code := RET_FAIL;
-
          l_result :=
             MI_ResultCtx.from_Exception(
                p_sqlcode => l_sqlcode,
                p_sqlerrm => l_sqlerrm,
-               p_code    =>
-                  CASE l_phase
-                     WHEN 'fps_check' THEN 'MI_0202_FPS_FAILED'
-                     ELSE 'MI_0202_APPLY_FAILED'
-                  END,
-               p_info    =>
-                  CASE l_phase
-                     WHEN 'fps_check' THEN 'Ошибка вызова ФПЗ MIEDO.202.CHECK'
-                     ELSE 'Ошибка применения MI_0202 request'
-                  END,
+               p_code    => 'MI_0202_APPLY_FAILED',
+               p_info    => 'Ошибка применения MI_0202 request',
                p_details => TO_CLOB('phase=' || l_phase)
             );
 
