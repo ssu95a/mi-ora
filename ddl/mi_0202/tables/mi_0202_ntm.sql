@@ -1,4 +1,4 @@
-CREATE TABLE MI_0202_NTM
+п»їCREATE TABLE MI_0202_NTM
 (
    TYPE_CD      CHAR(1)        NOT NULL,
    INUM         NUMBER(2)      NOT NULL,
@@ -23,21 +23,21 @@ CREATE UNIQUE INDEX PK_MI_0202_NTM ON MI_0202_NTM (TYPE_CD, INUM) TABLESPACE IND
 ALTER TABLE MI_0202_NTM ADD CONSTRAINT PK_MI_0202_NTM PRIMARY KEY (TYPE_CD, INUM) USING INDEX PK_MI_0202_NTM
 /
 -- Comments
-COMMENT ON TABLE MI_0202_NTM IS 'MI-edo. Социальные счета и вклады. Шаблоны уведомлений 1.0.1 {$Id$}'
+COMMENT ON TABLE MI_0202_NTM IS 'MI-edo. РЎРѕС†РёР°Р»СЊРЅС‹Рµ СЃС‡РµС‚Р° Рё РІРєР»Р°РґС‹. РЁР°Р±Р»РѕРЅС‹ СѓРІРµРґРѕРјР»РµРЅРёР№ 1.0.1 {$Id$}'
 /
-COMMENT ON COLUMN MI_0202_NTM.TYPE_CD IS 'Тип события: A - по счету, D - по договору вклада, R - с ЕПГУ и Реестром'
+COMMENT ON COLUMN MI_0202_NTM.TYPE_CD IS 'РўРёРї СЃРѕР±С‹С‚РёСЏ: A - РїРѕ СЃС‡РµС‚Сѓ, D - РїРѕ РґРѕРіРѕРІРѕСЂСѓ РІРєР»Р°РґР°, R - СЃ Р•РџР“РЈ Рё Р РµРµСЃС‚СЂРѕРј'
 /
-COMMENT ON COLUMN MI_0202_NTM.INUM IS 'Номер события из справочника'
+COMMENT ON COLUMN MI_0202_NTM.INUM IS 'РќРѕРјРµСЂ СЃРѕР±С‹С‚РёСЏ РёР· СЃРїСЂР°РІРѕС‡РЅРёРєР°'
 /
-COMMENT ON COLUMN MI_0202_NTM.EVENT_NAME IS 'Наименование события'
+COMMENT ON COLUMN MI_0202_NTM.EVENT_NAME IS 'РќР°РёРјРµРЅРѕРІР°РЅРёРµ СЃРѕР±С‹С‚РёСЏ'
 /
-COMMENT ON COLUMN MI_0202_NTM.NTF_CD IS 'Способ отправки: EE - ЕПГУ, DD - по договору, SS - СМЭВ, ED/DE - по договору и ЕПГУ'
+COMMENT ON COLUMN MI_0202_NTM.NTF_CD IS 'РЎРїРѕСЃРѕР± РѕС‚РїСЂР°РІРєРё: EE - Р•РџР“РЈ, DD - РїРѕ РґРѕРіРѕРІРѕСЂСѓ, SS - РЎРњР­Р’, ED/DE - РїРѕ РґРѕРіРѕРІРѕСЂСѓ Рё Р•РџР“РЈ'
 /
-COMMENT ON COLUMN MI_0202_NTM.TEXT IS 'Текст шаблона уведомления краткий'
+COMMENT ON COLUMN MI_0202_NTM.TEXT IS 'РўРµРєСЃС‚ С€Р°Р±Р»РѕРЅР° СѓРІРµРґРѕРјР»РµРЅРёСЏ РєСЂР°С‚РєРёР№'
 /
-COMMENT ON COLUMN MI_0202_NTM.TEXT_EXT IS 'Текст шаблона уведомления расширенный'
+COMMENT ON COLUMN MI_0202_NTM.TEXT_EXT IS 'РўРµРєСЃС‚ С€Р°Р±Р»РѕРЅР° СѓРІРµРґРѕРјР»РµРЅРёСЏ СЂР°СЃС€РёСЂРµРЅРЅС‹Р№'
 /
-COMMENT ON COLUMN MI_0202_NTM.NOTE IS 'Примечание'
+COMMENT ON COLUMN MI_0202_NTM.NOTE IS 'РџСЂРёРјРµС‡Р°РЅРёРµ'
 /
-COMMENT ON COLUMN MI_0202_NTM.PERIOD_INFO IS 'Срок отправки, справочно'
+COMMENT ON COLUMN MI_0202_NTM.PERIOD_INFO IS 'РЎСЂРѕРє РѕС‚РїСЂР°РІРєРё, СЃРїСЂР°РІРѕС‡РЅРѕ'
 /

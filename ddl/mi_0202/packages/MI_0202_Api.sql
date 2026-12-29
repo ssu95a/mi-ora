@@ -1,4 +1,4 @@
-CREATE OR REPLACE PACKAGE MI_0202_Api
+п»їCREATE OR REPLACE PACKAGE MI_0202_Api
 IS
 
 
@@ -8,10 +8,10 @@ IS
    RET_OK   CONSTANT PLS_INTEGER :=  0;
 
    /*
-      Oracle-эквивалент составного результата MI_0202_srv.get_item_row.
+      Oracle-СЌРєРІРёРІР°Р»РµРЅС‚ СЃРѕСЃС‚Р°РІРЅРѕРіРѕ СЂРµР·СѓР»СЊС‚Р°С‚Р° MI_0202_srv.get_item_row.
 
-      Коллекции p_links и p_addresses имеют одинаковые индексы: элемент
-      MI_P2A с индексом N относится к MI_ADDR с тем же индексом N.
+      РљРѕР»Р»РµРєС†РёРё p_links Рё p_addresses РёРјРµСЋС‚ РѕРґРёРЅР°РєРѕРІС‹Рµ РёРЅРґРµРєСЃС‹: СЌР»РµРјРµРЅС‚
+      MI_P2A СЃ РёРЅРґРµРєСЃРѕРј N РѕС‚РЅРѕСЃРёС‚СЃСЏ Рє MI_ADDR СЃ С‚РµРј Р¶Рµ РёРЅРґРµРєСЃРѕРј N.
    */
    TYPE P2A_Row_List_t IS TABLE OF MI_P2A%ROWTYPE
       INDEX BY PLS_INTEGER;
@@ -25,10 +25,10 @@ IS
 
 
    /*
-      Создаёт item 0202 для существующего request.
+      РЎРѕР·РґР°С‘С‚ item 0202 РґР»СЏ СЃСѓС‰РµСЃС‚РІСѓСЋС‰РµРіРѕ request.
 
-      Процедура не выполняет COMMIT/ROLLBACK. При ошибке откатывает только
-      собственную работу через DCL savepoint.
+      РџСЂРѕС†РµРґСѓСЂР° РЅРµ РІС‹РїРѕР»РЅСЏРµС‚ COMMIT/ROLLBACK. РџСЂРё РѕС€РёР±РєРµ РѕС‚РєР°С‚С‹РІР°РµС‚ С‚РѕР»СЊРєРѕ
+      СЃРѕР±СЃС‚РІРµРЅРЅСѓСЋ СЂР°Р±РѕС‚Сѓ С‡РµСЂРµР· DCL savepoint.
    */
    PROCEDURE create_Item (
       p_req_id        IN  MI_REQ.REQ_ID%TYPE,
@@ -41,14 +41,14 @@ IS
 
 
    /*
-      Полный контракт PG apply_request с идентификаторами созданных строк.
+      РџРѕР»РЅС‹Р№ РєРѕРЅС‚СЂР°РєС‚ PG apply_request СЃ РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂР°РјРё СЃРѕР·РґР°РЅРЅС‹С… СЃС‚СЂРѕРє.
 
-      Вся операция атомарна.
-      В отличие от PG-порта автономные транзакции не используются:
-         Java/caller владеет COMMIT/ROLLBACK, пакет ? только своим savepoint.
-         При любом отказе ФПЗ созданные MI_REQ/MI_0202/person/address
+      Р’СЃСЏ РѕРїРµСЂР°С†РёСЏ Р°С‚РѕРјР°СЂРЅР°.
+      Р’ РѕС‚Р»РёС‡РёРµ РѕС‚ PG-РїРѕСЂС‚Р° Р°РІС‚РѕРЅРѕРјРЅС‹Рµ С‚СЂР°РЅР·Р°РєС†РёРё РЅРµ РёСЃРїРѕР»СЊР·СѓСЋС‚СЃСЏ:
+         Java/caller РІР»Р°РґРµРµС‚ COMMIT/ROLLBACK, РїР°РєРµС‚ ? С‚РѕР»СЊРєРѕ СЃРІРѕРёРј savepoint.
+         РџСЂРё Р»СЋР±РѕРј РѕС‚РєР°Р·Рµ Р¤РџР— СЃРѕР·РґР°РЅРЅС‹Рµ MI_REQ/MI_0202/person/address
 
-      откатываются до savepoint.
+      РѕС‚РєР°С‚С‹РІР°СЋС‚СЃСЏ РґРѕ savepoint.
    */
    PROCEDURE apply_Request (
       p_message_uuid           IN  MI_REQ.MESSAGE_UUID%TYPE,
@@ -64,7 +64,7 @@ IS
    );
 
 
-   /* JDBC wrapper для общего Java business handler. */
+   /* JDBC wrapper РґР»СЏ РѕР±С‰РµРіРѕ Java business handler. */
    PROCEDURE apply_Request (
       p_message_uuid           IN  MI_REQ.MESSAGE_UUID%TYPE,
       p_original_request_uuid  IN  MI_REQ.ORIGINAL_REQ_UUID%TYPE,
@@ -77,7 +77,7 @@ IS
    );
 
 
-   /* Oracle-эквивалент MI_0202_srv.get_item_row. */
+   /* Oracle-СЌРєРІРёРІР°Р»РµРЅС‚ MI_0202_srv.get_item_row. */
    PROCEDURE get_Item_Row (
       p_itm_id      IN  MI_0202.ITM_ID%TYPE,
       p_item        OUT MI_0202%ROWTYPE,
@@ -87,18 +87,18 @@ IS
    );
 
 
-   /* Oracle-эквивалент MI_0202_srv.get_item_json. */
+   /* Oracle-СЌРєРІРёРІР°Р»РµРЅС‚ MI_0202_srv.get_item_json. */
    FUNCTION get_Item_Json (
       p_itm_id IN MI_0202.ITM_ID%TYPE
    )
       RETURN CLOB;
 
    /*
-      Формирование и постановка в очередь (MI_RSP) уведомления клиенту
-      по справочнику MI_0202_NTF.
+      Р¤РѕСЂРјРёСЂРѕРІР°РЅРёРµ Рё РїРѕСЃС‚Р°РЅРѕРІРєР° РІ РѕС‡РµСЂРµРґСЊ (MI_RSP) СѓРІРµРґРѕРјР»РµРЅРёСЏ РєР»РёРµРЅС‚Сѓ
+      РїРѕ СЃРїСЂР°РІРѕС‡РЅРёРєСѓ MI_0202_NTF.
 
-      Идентификация заявки выполняется по одному из параметров:
-      p_itm_id, p_dog_id (поиск в MI_0202.DOG_ID) или p_acc_num (поиск в MI_0202.ACC_NUM).
+      РРґРµРЅС‚РёС„РёРєР°С†РёСЏ Р·Р°СЏРІРєРё РІС‹РїРѕР»РЅСЏРµС‚СЃСЏ РїРѕ РѕРґРЅРѕРјСѓ РёР· РїР°СЂР°РјРµС‚СЂРѕРІ:
+      p_itm_id, p_dog_id (РїРѕРёСЃРє РІ MI_0202.DOG_ID) РёР»Рё p_acc_num (РїРѕРёСЃРє РІ MI_0202.ACC_NUM).
    */
    PROCEDURE send_Notification (
       p_type_cd        IN  MI_0202_NTM.TYPE_CD%TYPE,
@@ -125,7 +125,7 @@ IS
 
    g_log CONSTANT MI_Logger_T := MI_Logger_T( p_logger_name  => cLogger, p_package_name => $$PLSQL_UNIT );
 
-   -- Точки входа ФПЗ для модуля 0202 (Социальные счета и вклады)
+   -- РўРѕС‡РєРё РІС…РѕРґР° Р¤РџР— РґР»СЏ РјРѕРґСѓР»СЏ 0202 (РЎРѕС†РёР°Р»СЊРЅС‹Рµ СЃС‡РµС‚Р° Рё РІРєР»Р°РґС‹)
    cFps_Client_Check CONSTANT VARCHAR2(100) := 'MIEDO.202.CLIENT.CHECK';
    cFps_Dict_Check   CONSTANT VARCHAR2(100) := 'MIEDO.202.DICT.CHECK';
    cFps_Acc_Params   CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.PARAMS';
@@ -134,11 +134,11 @@ IS
    cFps_Client_Kig   CONSTANT VARCHAR2(100) := 'MIEDO.202.CLIENT.KIG';
    cFps_Acc_Kig      CONSTANT VARCHAR2(100) := 'MIEDO.202.ACC.KIG';
 
-   -- Константы КИГ (Категории и Группы счетов)
+   -- РљРѕРЅСЃС‚Р°РЅС‚С‹ РљРР“ (РљР°С‚РµРіРѕСЂРёРё Рё Р“СЂСѓРїРїС‹ СЃС‡РµС‚РѕРІ)
    cCat_Account      CONSTANT NUMBER := 3;
-   cGrp_Soc_Account  CONSTANT NUMBER := 192; -- Социальный счёт
-   cGrp_Soc_Deposit  CONSTANT NUMBER := 193; -- Социальный вклад
-   cGrp_Auto_Open    CONSTANT NUMBER := 194; -- Автооткрытие зарезервированного счёта
+   cGrp_Soc_Account  CONSTANT NUMBER := 192; -- РЎРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚
+   cGrp_Soc_Deposit  CONSTANT NUMBER := 193; -- РЎРѕС†РёР°Р»СЊРЅС‹Р№ РІРєР»Р°Рґ
+   cGrp_Auto_Open    CONSTANT NUMBER := 194; -- РђРІС‚РѕРѕС‚РєСЂС‹С‚РёРµ Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРЅРѕРіРѕ СЃС‡С‘С‚Р°
 
 
    /* */
@@ -171,7 +171,7 @@ IS
    END get_Version;
 
 
-   -- Вспомогательная проверка ошибки отсутствия ФПЗ в справочнике AC
+   -- Р’СЃРїРѕРјРѕРіР°С‚РµР»СЊРЅР°СЏ РїСЂРѕРІРµСЂРєР° РѕС€РёР±РєРё РѕС‚СЃСѓС‚СЃС‚РІРёСЏ Р¤РџР— РІ СЃРїСЂР°РІРѕС‡РЅРёРєРµ AC
    FUNCTION is_Fps_Missing_Err (
       p_sqlerrm IN VARCHAR2
    )
@@ -180,7 +180,7 @@ IS
    BEGIN
       RETURN (
          INSTR(p_sqlerrm, 'ORA-20599') > 0 OR
-         INSTR(p_sqlerrm, 'не найден идентификатор') > 0 OR
+         INSTR(p_sqlerrm, 'РЅРµ РЅР°Р№РґРµРЅ РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂ') > 0 OR
          INSTR(p_sqlerrm, '[42883]') > 0 OR
          INSTR(p_sqlerrm, 'PLS-00201') > 0 OR
          INSTR(p_sqlerrm, 'ORA-06550') > 0
@@ -263,7 +263,7 @@ IS
    END failure_From_Cause;
 
 
-   /* Вспомогательная запись ошибки в лог и формирование failure_Result */
+   /* Р’СЃРїРѕРјРѕРіР°С‚РµР»СЊРЅР°СЏ Р·Р°РїРёСЃСЊ РѕС€РёР±РєРё РІ Р»РѕРі Рё С„РѕСЂРјРёСЂРѕРІР°РЅРёРµ failure_Result */
    FUNCTION log_And_Fail (
       p_log         IN OUT NOCOPY MI_Logger_T,
       p_code        IN VARCHAR2,
@@ -1128,7 +1128,7 @@ IS
          RETURN
          failure_From_Cause(
                p_code  => 'MI_0202_PERSON_FAILED',
-               p_info  => 'Не удалось создать или найти person для MI_0202',
+               p_info  => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ РёР»Рё РЅР°Р№С‚Рё person РґР»СЏ MI_0202',
                p_cause => l_person_result
             );
       END IF;
@@ -1237,7 +1237,7 @@ IS
                p_sqlcode => l_sqlcode,
                p_sqlerrm => l_sqlerrm,
                p_code    => 'MI_0202_ITEM_CREATE_FAILED',
-               p_info    => 'Не удалось создать MI_0202 item'
+               p_info    => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ MI_0202 item'
             );
 
          MI_ResultCtx.put_Number(l_result, 'ret_code', RET_FAIL);
@@ -1306,9 +1306,9 @@ IS
 
 
    /*
-      Парсинг списка КИГ из ФПЗ (формат: '3/194, 3/192' или '3.194; 3.192')
-      p_target = 'CUS' -> заполняет ACCOUNT2.set_gcs_table перед ins_cus
-      p_target = 'ACC' -> проставляет на счёт через ACCOUNT2.ins_acc_catnum
+      РџР°СЂСЃРёРЅРі СЃРїРёСЃРєР° РљРР“ РёР· Р¤РџР— (С„РѕСЂРјР°С‚: '3/194, 3/192' РёР»Рё '3.194; 3.192')
+      p_target = 'CUS' -> Р·Р°РїРѕР»РЅСЏРµС‚ ACCOUNT2.set_gcs_table РїРµСЂРµРґ ins_cus
+      p_target = 'ACC' -> РїСЂРѕСЃС‚Р°РІР»СЏРµС‚ РЅР° СЃС‡С‘С‚ С‡РµСЂРµР· ACCOUNT2.ins_acc_catnum
    */
    FUNCTION apply_Kig_String (
       p_kig_str  IN VARCHAR2,
@@ -1329,7 +1329,7 @@ IS
          RETURN NULL;
       END IF;
 
-      -- Приводим разделители элементов к запятой
+      -- РџСЂРёРІРѕРґРёРј СЂР°Р·РґРµР»РёС‚РµР»Рё СЌР»РµРјРµРЅС‚РѕРІ Рє Р·Р°РїСЏС‚РѕР№
       l_str := REPLACE(REPLACE(TRIM(p_kig_str), ';', ','), ' ', '');
 
       FOR rec IN (
@@ -1358,7 +1358,7 @@ IS
                      pGrp => l_grp
                   );
                   IF l_err IS NOT NULL THEN
-                     RETURN 'Ошибка простановки КИГ ' || l_cat || '/' || l_grp || ': ' || l_err;
+                     RETURN 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ ' || l_cat || '/' || l_grp || ': ' || l_err;
                   END IF;
                END IF;
             END IF;
@@ -1368,13 +1368,13 @@ IS
       RETURN NULL;
    EXCEPTION
       WHEN OTHERS THEN
-         RETURN 'Ошибка разбора списка КИГ [' || p_kig_str || ']: ' || SQLERRM;
+         RETURN 'РћС€РёР±РєР° СЂР°Р·Р±РѕСЂР° СЃРїРёСЃРєР° РљРР“ [' || p_kig_str || ']: ' || SQLERRM;
    END apply_Kig_String;
 
 
    /*
-      Простановка дополнительного атрибута клиента 829 = '1'
-      при открытии социального счёта или социального вклада.
+      РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РґРѕРїРѕР»РЅРёС‚РµР»СЊРЅРѕРіРѕ Р°С‚СЂРёР±СѓС‚Р° РєР»РёРµРЅС‚Р° 829 = '1'
+      РїСЂРё РѕС‚РєСЂС‹С‚РёРё СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ СЃС‡С‘С‚Р° РёР»Рё СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР°.
    */
    FUNCTION set_Client_Social_Attr (
       p_icusnum IN CUS.ICUSNUM%TYPE,
@@ -1397,14 +1397,14 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_CLIENT_ATTR_829_FAILED',
-            p_info        => 'Ошибка установки доп. атрибута клиента 829=1 (код возврата ' || NVL(TO_CHAR(l_ret), 'NULL') || ')',
+            p_info        => 'РћС€РёР±РєР° СѓСЃС‚Р°РЅРѕРІРєРё РґРѕРї. Р°С‚СЂРёР±СѓС‚Р° РєР»РёРµРЅС‚Р° 829=1 (РєРѕРґ РІРѕР·РІСЂР°С‚Р° ' || NVL(TO_CHAR(l_ret), 'NULL') || ')',
             p_action_code => 'client_attr_829',
             p_icusnum     => p_icusnum
          );
       END IF;
 
       p_log.info(
-         p_message_text => 'На клиента ' || p_icusnum || ' установлен доп. атрибут 829 = 1',
+         p_message_text => 'РќР° РєР»РёРµРЅС‚Р° ' || p_icusnum || ' СѓСЃС‚Р°РЅРѕРІР»РµРЅ РґРѕРї. Р°С‚СЂРёР±СѓС‚ 829 = 1',
          p_action_code  => 'client_attr_829'
       );
 
@@ -1414,7 +1414,7 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_CLIENT_ATTR_829_ERROR',
-            p_info        => 'Исключение при установке доп. атрибута 829: ' || SQLERRM,
+            p_info        => 'РСЃРєР»СЋС‡РµРЅРёРµ РїСЂРё СѓСЃС‚Р°РЅРѕРІРєРµ РґРѕРї. Р°С‚СЂРёР±СѓС‚Р° 829: ' || SQLERRM,
             p_action_code => 'client_attr_829',
             p_icusnum     => p_icusnum,
             p_details     => TO_CLOB(DBMS_UTILITY.FORMAT_ERROR_BACKTRACE)
@@ -1423,8 +1423,8 @@ IS
 
 
    /*
-      Поиск клиента в АБС (через ФПЗ MIEDO.202.CLIENT.CHECK или по умолчанию по ИНН и ФИО)
-      и заведение нового клиента через ACCOUNT2.ins_cus при его отсутствии.
+      РџРѕРёСЃРє РєР»РёРµРЅС‚Р° РІ РђР‘РЎ (С‡РµСЂРµР· Р¤РџР— MIEDO.202.CLIENT.CHECK РёР»Рё РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ РїРѕ РРќРќ Рё Р¤РРћ)
+      Рё Р·Р°РІРµРґРµРЅРёРµ РЅРѕРІРѕРіРѕ РєР»РёРµРЅС‚Р° С‡РµСЂРµР· ACCOUNT2.ins_cus РїСЂРё РµРіРѕ РѕС‚СЃСѓС‚СЃС‚РІРёРё.
    */
    FUNCTION resolve_Or_Create_Customer (
       p_itm_id      IN  MI_0202.ITM_ID%TYPE,
@@ -1446,13 +1446,13 @@ IS
    BEGIN
       p_icusnum := NULL;
 
-      -- 1. Если в MI_PERSON уже проставлен icusnum (например, при повторном прогоне)
+      -- 1. Р•СЃР»Рё РІ MI_PERSON СѓР¶Рµ РїСЂРѕСЃС‚Р°РІР»РµРЅ icusnum (РЅР°РїСЂРёРјРµСЂ, РїСЂРё РїРѕРІС‚РѕСЂРЅРѕРј РїСЂРѕРіРѕРЅРµ)
       IF p_person.ICUSNUM IS NOT NULL THEN
          p_icusnum := p_person.ICUSNUM;
-         RETURN success_Result('MI_0202_CLIENT_LINKED', 'Клиент уже привязан: ' || p_icusnum);
+         RETURN success_Result('MI_0202_CLIENT_LINKED', 'РљР»РёРµРЅС‚ СѓР¶Рµ РїСЂРёРІСЏР·Р°РЅ: ' || p_icusnum);
       END IF;
 
-      -- 2. Попытка вызова кастомной ФПЗ проверки/поиска клиента (MIEDO.202.CLIENT.CHECK)
+      -- 2. РџРѕРїС‹С‚РєР° РІС‹Р·РѕРІР° РєР°СЃС‚РѕРјРЅРѕР№ Р¤РџР— РїСЂРѕРІРµСЂРєРё/РїРѕРёСЃРєР° РєР»РёРµРЅС‚Р° (MIEDO.202.CLIENT.CHECK)
       BEGIN
          l_fps_res := AC.Get_Value2(
             cDefint  => cFps_Client_Check,
@@ -1471,7 +1471,7 @@ IS
          l_fps_res := TRIM(l_fps_res);
          
          p_log.info(
-            p_message_text => 'Ответ ФПЗ ' || cFps_Client_Check || ': [' || NVL(l_fps_res, 'NULL') || ']',
+            p_message_text => 'РћС‚РІРµС‚ Р¤РџР— ' || cFps_Client_Check || ': [' || NVL(l_fps_res, 'NULL') || ']',
             p_action_code  => 'client_check',
             p_details_text => TO_CLOB(
                'inn=' || NVL(p_person.INN, 'NULL')
@@ -1481,7 +1481,7 @@ IS
             )
          );
 
-         -- Если ФПЗ вернула явный отказ
+         -- Р•СЃР»Рё Р¤РџР— РІРµСЂРЅСѓР»Р° СЏРІРЅС‹Р№ РѕС‚РєР°Р·
          IF UPPER(SUBSTR(l_fps_res, 1, 3)) = 'ERR' THEN
             RETURN log_And_Fail(
                p_log         => p_log,
@@ -1491,35 +1491,35 @@ IS
             );
          END IF;
 
-         -- Если ФПЗ вернула номер найденного клиента > 0
+         -- Р•СЃР»Рё Р¤РџР— РІРµСЂРЅСѓР»Р° РЅРѕРјРµСЂ РЅР°Р№РґРµРЅРЅРѕРіРѕ РєР»РёРµРЅС‚Р° > 0
          IF UPPER(l_fps_res) <> 'CREATE' AND l_fps_res IS NOT NULL AND TO_NUMBER(l_fps_res) > 0 THEN
             p_icusnum := TO_NUMBER(l_fps_res);
             p_log.info(
-               p_message_text => 'Клиент найден через ФПЗ ' || cFps_Client_Check || ': icusnum=' || p_icusnum,
+               p_message_text => 'РљР»РёРµРЅС‚ РЅР°Р№РґРµРЅ С‡РµСЂРµР· Р¤РџР— ' || cFps_Client_Check || ': icusnum=' || p_icusnum,
                p_action_code  => 'client_check'
             );
-            RETURN success_Result('MI_0202_CLIENT_FOUND_FPS', 'Клиент найден через ФПЗ: ' || p_icusnum);
+            RETURN success_Result('MI_0202_CLIENT_FOUND_FPS', 'РљР»РёРµРЅС‚ РЅР°Р№РґРµРЅ С‡РµСЂРµР· Р¤РџР—: ' || p_icusnum);
          END IF;
 
       EXCEPTION
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Client_Check || ' не настроена ? используем поиск по умолчанию (ИНН + ФИО)',
+                  p_message_text => 'Р¤РџР— ' || cFps_Client_Check || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РёСЃРїРѕР»СЊР·СѓРµРј РїРѕРёСЃРє РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ (РРќРќ + Р¤РРћ)',
                   p_action_code  => 'client_check'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_CLIENT_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ проверки клиента: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїСЂРѕРІРµСЂРєРё РєР»РёРµРЅС‚Р°: ' || SQLERRM,
                   p_action_code => 'client_check',
                   p_details     => TO_CLOB(SQLERRM)
                );
             END IF;
       END;
 
-      -- 3. Поиск по умолчанию (если ФПЗ не настроена или вернула 0/NULL): по ИНН и ФИО
+      -- 3. РџРѕРёСЃРє РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ (РµСЃР»Рё Р¤РџР— РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° РёР»Рё РІРµСЂРЅСѓР»Р° 0/NULL): РїРѕ РРќРќ Рё Р¤РРћ
       IF p_icusnum IS NULL AND p_person.INN IS NOT NULL AND p_person.LAST_NAME IS NOT NULL THEN
          l_full_fio := TRIM(
             p_person.LAST_NAME || ' ' || p_person.FIRST_NAME ||
@@ -1527,7 +1527,7 @@ IS
          );
          
          p_log.info(
-            p_message_text => 'Поиск клиента в CUS по ИНН и ФИО: inn=' || p_person.INN || ', fio=' || p_person.LAST_NAME || ' ' || p_person.FIRST_NAME,
+            p_message_text => 'РџРѕРёСЃРє РєР»РёРµРЅС‚Р° РІ CUS РїРѕ РРќРќ Рё Р¤РРћ: inn=' || p_person.INN || ', fio=' || p_person.LAST_NAME || ' ' || p_person.FIRST_NAME,
             p_action_code  => 'client_search'
          );
 
@@ -1535,7 +1535,7 @@ IS
             SELECT MIN(c.ICUSNUM)
               INTO p_icusnum
               FROM CUS c
-             WHERE c.CCUSFLAG = '1' -- Физическое лицо
+             WHERE c.CCUSFLAG = '1' -- Р¤РёР·РёС‡РµСЃРєРѕРµ Р»РёС†Рѕ
                AND TRIM(NVL(c.CCUSIIN, c.CCUSNUMNAL)) = TRIM(p_person.INN)
                AND (
                      UPPER(TRIM(c.CCUSNAME)) = UPPER(l_full_fio)
@@ -1552,20 +1552,20 @@ IS
 
          IF p_icusnum IS NOT NULL THEN
             p_log.info(
-               p_message_text => 'Клиент найден по ИНН и ФИО: icusnum=' || p_icusnum,
+               p_message_text => 'РљР»РёРµРЅС‚ РЅР°Р№РґРµРЅ РїРѕ РРќРќ Рё Р¤РРћ: icusnum=' || p_icusnum,
                p_action_code  => 'client_search'
             );
-            RETURN success_Result('MI_0202_CLIENT_FOUND_DEFAULT', 'Клиент найден по ИНН и ФИО: ' || p_icusnum);
+            RETURN success_Result('MI_0202_CLIENT_FOUND_DEFAULT', 'РљР»РёРµРЅС‚ РЅР°Р№РґРµРЅ РїРѕ РРќРќ Рё Р¤РРћ: ' || p_icusnum);
          END IF;
       END IF;
 
-      -- 4. Если клиент не найден в АБС ? проверяем, разрешено ли автозаведение новых клиентов
+      -- 4. Р•СЃР»Рё РєР»РёРµРЅС‚ РЅРµ РЅР°Р№РґРµРЅ РІ РђР‘РЎ ? РїСЂРѕРІРµСЂСЏРµРј, СЂР°Р·СЂРµС€РµРЅРѕ Р»Рё Р°РІС‚РѕР·Р°РІРµРґРµРЅРёРµ РЅРѕРІС‹С… РєР»РёРµРЅС‚РѕРІ
       IF NVL(UPPER(l_fps_res), '*') <> 'CREATE' THEN
          IF NOT MI_Utils.to_Bool(MI_prp.get_Wsp_Property(202, 'AUTO_CREATE_CLIENT', 'false')) THEN
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_CLIENT_NOT_FOUND',
-               p_info        => 'Клиент не найден в АБС по ИНН и ФИО (ИНН=' || NVL(p_person.INN, 'NULL') || ', ФИО=' || NVL(p_person.LAST_NAME, '') || ')',
+               p_info        => 'РљР»РёРµРЅС‚ РЅРµ РЅР°Р№РґРµРЅ РІ РђР‘РЎ РїРѕ РРќРќ Рё Р¤РРћ (РРќРќ=' || NVL(p_person.INN, 'NULL') || ', Р¤РРћ=' || NVL(p_person.LAST_NAME, '') || ')',
                p_action_code => 'client_search'
             );
          END IF;
@@ -1576,7 +1576,7 @@ IS
          CASE WHEN p_person.MIDDLE_NAME IS NOT NULL THEN ' ' || p_person.MIDDLE_NAME ELSE '' END
       );
 
-      l_cus_rec.CCUSFLAG        := '1'; -- Физическое лицо
+      l_cus_rec.CCUSFLAG        := '1'; -- Р¤РёР·РёС‡РµСЃРєРѕРµ Р»РёС†Рѕ
       l_cus_rec.CCUSREZ         := CASE WHEN NVL(p_person.CTZN_COUNTRY_CODE, '643') = '643' THEN '1' ELSE '2' END;
       l_cus_rec.ICUSSTATUS      := 0;
       l_cus_rec.CCUSNAME        := l_full_fio;
@@ -1592,7 +1592,7 @@ IS
       l_cus_rec.CCUSPHONE1      := p_person.PHONE;
       l_cus_rec.CCUSEMAIL       := p_person.EMAIL;
 
-      -- Документ удостоверения личности
+      -- Р”РѕРєСѓРјРµРЅС‚ СѓРґРѕСЃС‚РѕРІРµСЂРµРЅРёСЏ Р»РёС‡РЅРѕСЃС‚Рё
       DECLARE
          l_doc_tp_id NUMBER := p_person.DOC_TYPE_ID;
       BEGIN
@@ -1607,7 +1607,7 @@ IS
                SELECT MIN(IPUDID)
                  INTO l_doc_tp_id
                  FROM PUD
-                WHERE UPPER(CPUDDOC) LIKE '%ПАСПОРТ%РФ%'
+                WHERE UPPER(CPUDDOC) LIKE '%РџРђРЎРџРћР Рў%Р Р¤%'
                   AND IPUDUSE = 0;
             END IF;
          END IF;
@@ -1621,13 +1621,13 @@ IS
             l_cus_rec.CCUSPASSP_SUBDIV:= p_person.DOC_ISSUER_CODE;
          ELSE
             p_log.info(
-               p_message_text => 'Тип документа не найден в PUD (code=' || NVL(p_person.DOC_TYPE_CODE, 'NULL') || ') ? запись в CUS_DOCUM пропущена',
+               p_message_text => 'РўРёРї РґРѕРєСѓРјРµРЅС‚Р° РЅРµ РЅР°Р№РґРµРЅ РІ PUD (code=' || NVL(p_person.DOC_TYPE_CODE, 'NULL') || ') ? Р·Р°РїРёСЃСЊ РІ CUS_DOCUM РїСЂРѕРїСѓС‰РµРЅР°',
                p_action_code  => 'client_create'
             );
          END IF;
       END;
 
-      -- Маппинг адресов из MI_ADDR в структуру CUS_TYPE (1-регистрация, 2-временный/почтовый, 3-фактический)
+      -- РњР°РїРїРёРЅРі Р°РґСЂРµСЃРѕРІ РёР· MI_ADDR РІ СЃС‚СЂСѓРєС‚СѓСЂСѓ CUS_TYPE (1-СЂРµРіРёСЃС‚СЂР°С†РёСЏ, 2-РІСЂРµРјРµРЅРЅС‹Р№/РїРѕС‡С‚РѕРІС‹Р№, 3-С„Р°РєС‚РёС‡РµСЃРєРёР№)
       IF p_links.COUNT > 0 THEN
          FOR i IN 1 .. p_links.COUNT LOOP
             BEGIN
@@ -1684,7 +1684,7 @@ IS
 
       ACCOUNT2.clear_gcs;
 
-      -- Простановка КИГ при заведении клиента через ФПЗ MIEDO.202.CLIENT.KIG
+      -- РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ РїСЂРё Р·Р°РІРµРґРµРЅРёРё РєР»РёРµРЅС‚Р° С‡РµСЂРµР· Р¤РџР— MIEDO.202.CLIENT.KIG
       DECLARE
          l_cli_kig_str VARCHAR2(4000);
          l_cli_kig_err VARCHAR2(1000);
@@ -1698,7 +1698,7 @@ IS
          );
          
          p_log.info(
-            p_message_text => 'Получены КИГ клиента из ФПЗ ' || cFps_Client_Kig || ': [' || NVL(l_cli_kig_str, 'NULL') || ']',
+            p_message_text => 'РџРѕР»СѓС‡РµРЅС‹ РљРР“ РєР»РёРµРЅС‚Р° РёР· Р¤РџР— ' || cFps_Client_Kig || ': [' || NVL(l_cli_kig_str, 'NULL') || ']',
             p_action_code  => 'client_kig'
          );
 
@@ -1715,14 +1715,14 @@ IS
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Client_Kig || ' не настроена ? используются КИГ клиента по умолчанию',
+                  p_message_text => 'Р¤РџР— ' || cFps_Client_Kig || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РёСЃРїРѕР»СЊР·СѓСЋС‚СЃСЏ РљРР“ РєР»РёРµРЅС‚Р° РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ',
                   p_action_code  => 'client_kig'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_CLIENT_KIG_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ КИГ клиента: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РљРР“ РєР»РёРµРЅС‚Р°: ' || SQLERRM,
                   p_action_code => 'client_kig',
                   p_details     => TO_CLOB(SQLERRM)
                );
@@ -1735,23 +1735,23 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_CLIENT_CREATE_FAILED',
-            p_info        => 'Не удалось завести клиента в АБС: ' || NVL(l_err, 'неизвестная ошибка ACCOUNT2.ins_cus'),
+            p_info        => 'РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РІРµСЃС‚Рё РєР»РёРµРЅС‚Р° РІ РђР‘РЎ: ' || NVL(l_err, 'РЅРµРёР·РІРµСЃС‚РЅР°СЏ РѕС€РёР±РєР° ACCOUNT2.ins_cus'),
             p_action_code => 'client_create'
          );
       END IF;
 
       p_icusnum := l_new_cusnum;
       p_log.info(
-         p_message_text => 'Заведён новый клиент в АБС: icusnum=' || p_icusnum,
+         p_message_text => 'Р—Р°РІРµРґС‘РЅ РЅРѕРІС‹Р№ РєР»РёРµРЅС‚ РІ РђР‘РЎ: icusnum=' || p_icusnum,
          p_action_code  => 'client_create'
       );
-      RETURN success_Result('MI_0202_CLIENT_CREATED', 'Заведён новый клиент: ' || p_icusnum);
+      RETURN success_Result('MI_0202_CLIENT_CREATED', 'Р—Р°РІРµРґС‘РЅ РЅРѕРІС‹Р№ РєР»РёРµРЅС‚: ' || p_icusnum);
 
    END resolve_Or_Create_Customer;
 
    /*
-      Дополнительные проверки клиента по пользовательским справочникам через ФПЗ.
-      При непрохождении формируется отказ от заведения продукта с указанием причины.
+      Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅС‹Рµ РїСЂРѕРІРµСЂРєРё РєР»РёРµРЅС‚Р° РїРѕ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊСЃРєРёРј СЃРїСЂР°РІРѕС‡РЅРёРєР°Рј С‡РµСЂРµР· Р¤РџР—.
+      РџСЂРё РЅРµРїСЂРѕС…РѕР¶РґРµРЅРёРё С„РѕСЂРјРёСЂСѓРµС‚СЃСЏ РѕС‚РєР°Р· РѕС‚ Р·Р°РІРµРґРµРЅРёСЏ РїСЂРѕРґСѓРєС‚Р° СЃ СѓРєР°Р·Р°РЅРёРµРј РїСЂРёС‡РёРЅС‹.
    */
    FUNCTION run_Additional_Dict_Check (
       p_itm_id         IN MI_0202.ITM_ID%TYPE,
@@ -1777,16 +1777,16 @@ IS
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Dict_Check || ' не настроена ? доп. проверка по справочникам пропущена',
+                  p_message_text => 'Р¤РџР— ' || cFps_Dict_Check || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РґРѕРї. РїСЂРѕРІРµСЂРєР° РїРѕ СЃРїСЂР°РІРѕС‡РЅРёРєР°Рј РїСЂРѕРїСѓС‰РµРЅР°',
                   p_action_code  => 'dict_check'
                );
-               RETURN success_Result('MI_0202_DICT_CHECK_SKIPPED', 'ФПЗ доп. проверки не настроена');
+               RETURN success_Result('MI_0202_DICT_CHECK_SKIPPED', 'Р¤РџР— РґРѕРї. РїСЂРѕРІРµСЂРєРё РЅРµ РЅР°СЃС‚СЂРѕРµРЅР°');
             END IF;
 
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_DICT_FPS_ERROR',
-               p_info        => 'Ошибка вызова ФПЗ доп. проверки: ' || SQLERRM,
+               p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РґРѕРї. РїСЂРѕРІРµСЂРєРё: ' || SQLERRM,
                p_action_code => 'dict_check',
                p_icusnum     => p_icusnum,
                p_details     => TO_CLOB(SQLERRM)
@@ -1796,20 +1796,20 @@ IS
       l_fps_res := TRIM(l_fps_res);
       
       p_log.info(
-         p_message_text => 'Ответ ФПЗ доп. проверки ' || cFps_Dict_Check || ': [' || NVL(l_fps_res, 'NULL') || ']',
+         p_message_text => 'РћС‚РІРµС‚ Р¤РџР— РґРѕРї. РїСЂРѕРІРµСЂРєРё ' || cFps_Dict_Check || ': [' || NVL(l_fps_res, 'NULL') || ']',
          p_action_code  => 'dict_check'
       );
 
-      -- Если вернулось пусто или 'OK' ? проверка пройдена
-      IF l_fps_res IS NULL OR UPPER(SUBSTR(l_fps_res, 1, 2)) IN ('OK', 'ОК') THEN
+      -- Р•СЃР»Рё РІРµСЂРЅСѓР»РѕСЃСЊ РїСѓСЃС‚Рѕ РёР»Рё 'OK' ? РїСЂРѕРІРµСЂРєР° РїСЂРѕР№РґРµРЅР°
+      IF l_fps_res IS NULL OR UPPER(SUBSTR(l_fps_res, 1, 2)) IN ('OK', 'РћРљ') THEN
          p_log.info(
-            p_message_text => 'Дополнительная проверка по справочникам пройдена',
+            p_message_text => 'Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅР°СЏ РїСЂРѕРІРµСЂРєР° РїРѕ СЃРїСЂР°РІРѕС‡РЅРёРєР°Рј РїСЂРѕР№РґРµРЅР°',
             p_action_code  => 'dict_check'
          );
          RETURN success_Result('MI_0202_DICT_CHECK_OK', NVL(l_fps_res, 'OK'));
       END IF;
 
-      -- Иначе возвращаем отказ с причиной, указанной в ФПЗ
+      -- РРЅР°С‡Рµ РІРѕР·РІСЂР°С‰Р°РµРј РѕС‚РєР°Р· СЃ РїСЂРёС‡РёРЅРѕР№, СѓРєР°Р·Р°РЅРЅРѕР№ РІ Р¤РџР—
       RETURN log_And_Fail(
          p_log         => p_log,
          p_code        => 'MI_0202_DICT_CHECK_REJECTED',
@@ -1820,11 +1820,11 @@ IS
    END run_Additional_Dict_Check;
 
    /*
-      Общая постобработка открытого счёта/вклада:
-      - Простановка КИГ (через MIEDO.202.ACC.KIG или по умолчанию 3/194 + 3/192 или 3/193)
-      - Привязка тарифной схемы РКО (при наличии l_schema_id)
-      - Привязка тарифов через MIEDO.202.ACC.TARIFF
-      - Привязка отчётов через MIEDO.202.ACC.REPORT
+      РћР±С‰Р°СЏ РїРѕСЃС‚РѕР±СЂР°Р±РѕС‚РєР° РѕС‚РєСЂС‹С‚РѕРіРѕ СЃС‡С‘С‚Р°/РІРєР»Р°РґР°:
+      - РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ (С‡РµСЂРµР· MIEDO.202.ACC.KIG РёР»Рё РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ 3/194 + 3/192 РёР»Рё 3/193)
+      - РџСЂРёРІСЏР·РєР° С‚Р°СЂРёС„РЅРѕР№ СЃС…РµРјС‹ Р РљРћ (РїСЂРё РЅР°Р»РёС‡РёРё l_schema_id)
+      - РџСЂРёРІСЏР·РєР° С‚Р°СЂРёС„РѕРІ С‡РµСЂРµР· MIEDO.202.ACC.TARIFF
+      - РџСЂРёРІСЏР·РєР° РѕС‚С‡С‘С‚РѕРІ С‡РµСЂРµР· MIEDO.202.ACC.REPORT
    */
    FUNCTION apply_Account_Kig_Trf_Rprt (
       p_item        IN MI_0202%ROWTYPE,
@@ -1832,7 +1832,7 @@ IS
       p_acc         IN ACC.CACCACC%TYPE,
       p_cur         IN ACC.CACCCUR%TYPE,
       p_rezerv      IN NUMBER,
-      p_default_grp IN NUMBER, -- 192 (Соц. счёт) или 193 (Соц. вклад)
+      p_default_grp IN NUMBER, -- 192 (РЎРѕС†. СЃС‡С‘С‚) РёР»Рё 193 (РЎРѕС†. РІРєР»Р°Рґ)
       p_schema_id   IN NUMBER,
       p_tariff_id   IN VARCHAR2,
       p_report_id   IN VARCHAR2,
@@ -1845,7 +1845,7 @@ IS
       l_kig_err     VARCHAR2(1000);
       l_post_res    VARCHAR2(4000);
    BEGIN
-      -- 1. Простановка КИГ на счёт (через ФПЗ MIEDO.202.ACC.KIG или по умолчанию)
+      -- 1. РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ РЅР° СЃС‡С‘С‚ (С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.KIG РёР»Рё РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ)
       BEGIN
          l_acc_kig_str := AC.Get_Value2(
             cDefint  => cFps_Acc_Kig,
@@ -1879,7 +1879,7 @@ IS
                );
             END IF;
             p_log.info(
-               p_message_text => 'Проставлены КИГ из ФПЗ на счёт ' || p_acc || '/' || p_cur || ': ' || l_acc_kig_str,
+               p_message_text => 'РџСЂРѕСЃС‚Р°РІР»РµРЅС‹ РљРР“ РёР· Р¤РџР— РЅР° СЃС‡С‘С‚ ' || p_acc || '/' || p_cur || ': ' || l_acc_kig_str,
                p_action_code  => 'acc_kig'
             );
          END IF;
@@ -1888,14 +1888,14 @@ IS
             IF is_Fps_Missing_Err(SQLERRM) THEN
                l_use_def_kig := TRUE;
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Kig || ' не настроена ? проставляем КИГ по умолчанию',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Kig || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРѕСЃС‚Р°РІР»СЏРµРј РљРР“ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ',
                   p_action_code  => 'acc_kig'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_ACC_KIG_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ КИГ счёта: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РљРР“ СЃС‡С‘С‚Р°: ' || SQLERRM,
                   p_action_code => 'acc_kig',
                   p_icusnum     => p_icusnum,
                   p_acc         => p_acc,
@@ -1904,7 +1904,7 @@ IS
             END IF;
       END;
 
-      -- Fallback по умолчанию (если ФПЗ не настроена или вернула пустоту)
+      -- Fallback РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ (РµСЃР»Рё Р¤РџР— РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° РёР»Рё РІРµСЂРЅСѓР»Р° РїСѓСЃС‚РѕС‚Сѓ)
       IF l_use_def_kig THEN
          l_kig_err := ACCOUNT2.ins_acc_catnum(
             pAcc => p_acc,
@@ -1916,19 +1916,19 @@ IS
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_KIG_PRODUCT_FAILED',
-               p_info        => 'Ошибка простановки КИГ ' || cCat_Account || '/' || p_default_grp || ': ' || l_kig_err,
+               p_info        => 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ ' || cCat_Account || '/' || p_default_grp || ': ' || l_kig_err,
                p_action_code => 'acc_kig',
                p_icusnum     => p_icusnum,
                p_acc         => p_acc
             );
          END IF;
          p_log.info(
-            p_message_text => 'Проставлен продуктовый КИГ ' || cCat_Account || '/' || p_default_grp || ' на счёт ' || p_acc || '/' || p_cur,
+            p_message_text => 'РџСЂРѕСЃС‚Р°РІР»РµРЅ РїСЂРѕРґСѓРєС‚РѕРІС‹Р№ РљРР“ ' || cCat_Account || '/' || p_default_grp || ' РЅР° СЃС‡С‘С‚ ' || p_acc || '/' || p_cur,
             p_action_code  => 'acc_kig'
          );
       END IF;
 
-      -- Гарантируем наличие КИГ 3/194 при заведении счёта в состоянии ?Зарезервирован?
+      -- Р“Р°СЂР°РЅС‚РёСЂСѓРµРј РЅР°Р»РёС‡РёРµ РљРР“ 3/194 РїСЂРё Р·Р°РІРµРґРµРЅРёРё СЃС‡С‘С‚Р° РІ СЃРѕСЃС‚РѕСЏРЅРёРё ?Р—Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅ?
       IF p_rezerv = 1 THEN
          l_kig_err := ACCOUNT2.ins_acc_catnum(
             pAcc => p_acc,
@@ -1940,19 +1940,19 @@ IS
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_KIG_194_FAILED',
-               p_info        => 'Ошибка простановки КИГ 3/194: ' || l_kig_err,
+               p_info        => 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ 3/194: ' || l_kig_err,
                p_action_code => 'acc_kig',
                p_icusnum     => p_icusnum,
                p_acc         => p_acc
             );
          END IF;
          p_log.info(
-            p_message_text => 'Проставлен КИГ 3/194 (автооткрытие) на счёт ' || p_acc || '/' || p_cur,
+            p_message_text => 'РџСЂРѕСЃС‚Р°РІР»РµРЅ РљРР“ 3/194 (Р°РІС‚РѕРѕС‚РєСЂС‹С‚РёРµ) РЅР° СЃС‡С‘С‚ ' || p_acc || '/' || p_cur,
             p_action_code  => 'acc_kig'
          );
       END IF;
 
-      -- 2. Если из ФПЗ MIEDO.202.ACC.PARAMS передан ID тарифной схемы РКО ? привязываем её
+      -- 2. Р•СЃР»Рё РёР· Р¤РџР— MIEDO.202.ACC.PARAMS РїРµСЂРµРґР°РЅ ID С‚Р°СЂРёС„РЅРѕР№ СЃС…РµРјС‹ Р РљРћ ? РїСЂРёРІСЏР·С‹РІР°РµРј РµС‘
       IF p_schema_id IS NOT NULL THEN
          ACCOUNT2.Parse_RKO_Schema(
             p_account  => p_acc,
@@ -1960,12 +1960,12 @@ IS
             p_schema   => p_schema_id
          );
          p_log.info(
-            p_message_text => 'Привязана тарифная схема РКО schema_id=' || p_schema_id || ' к счёту ' || p_acc || '/' || p_cur,
+            p_message_text => 'РџСЂРёРІСЏР·Р°РЅР° С‚Р°СЂРёС„РЅР°СЏ СЃС…РµРјР° Р РљРћ schema_id=' || p_schema_id || ' Рє СЃС‡С‘С‚Сѓ ' || p_acc || '/' || p_cur,
             p_action_code  => 'acc_tariff'
          );
       END IF;
 
-      -- 3. Привязка тарифов через ФПЗ MIEDO.202.ACC.TARIFF
+      -- 3. РџСЂРёРІСЏР·РєР° С‚Р°СЂРёС„РѕРІ С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.TARIFF
       BEGIN
          l_post_res := AC.Get_Value2(
             cDefint  => cFps_Acc_Tariff,
@@ -1983,7 +1983,7 @@ IS
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_TARIFF_REJECTED',
-               p_info        => 'Ошибка привязки тарифа: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': '),
+               p_info        => 'РћС€РёР±РєР° РїСЂРёРІСЏР·РєРё С‚Р°СЂРёС„Р°: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': '),
                p_action_code => 'acc_tariff',
                p_icusnum     => p_icusnum,
                p_acc         => p_acc
@@ -1991,21 +1991,21 @@ IS
          END IF;
 
          p_log.info(
-            p_message_text => 'ФПЗ привязки тарифов выполнена для счёта ' || p_acc || '/' || p_cur || ' (ответ: ' || NVL(l_post_res, 'NULL') || ')',
+            p_message_text => 'Р¤РџР— РїСЂРёРІСЏР·РєРё С‚Р°СЂРёС„РѕРІ РІС‹РїРѕР»РЅРµРЅР° РґР»СЏ СЃС‡С‘С‚Р° ' || p_acc || '/' || p_cur || ' (РѕС‚РІРµС‚: ' || NVL(l_post_res, 'NULL') || ')',
             p_action_code  => 'acc_tariff'
          );
       EXCEPTION
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Tariff || ' не настроена ? привязка тарифа через ФПЗ пропущена',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Tariff || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРёРІСЏР·РєР° С‚Р°СЂРёС„Р° С‡РµСЂРµР· Р¤РџР— РїСЂРѕРїСѓС‰РµРЅР°',
                   p_action_code  => 'acc_tariff'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_TARIFF_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ привязки тарифа: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїСЂРёРІСЏР·РєРё С‚Р°СЂРёС„Р°: ' || SQLERRM,
                   p_action_code => 'acc_tariff',
                   p_icusnum     => p_icusnum,
                   p_acc         => p_acc,
@@ -2014,7 +2014,7 @@ IS
             END IF;
       END;
 
-      -- 4. Привязка отчёта через ФПЗ MIEDO.202.ACC.REPORT
+      -- 4. РџСЂРёРІСЏР·РєР° РѕС‚С‡С‘С‚Р° С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.REPORT
       BEGIN
          l_post_res := AC.Get_Value2(
             cDefint  => cFps_Acc_Report,
@@ -2032,28 +2032,28 @@ IS
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_REPORT_REJECTED',
-               p_info        => 'Ошибка привязки отчёта: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': '),
+               p_info        => 'РћС€РёР±РєР° РїСЂРёРІСЏР·РєРё РѕС‚С‡С‘С‚Р°: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': '),
                p_action_code => 'acc_report',
                p_icusnum     => p_icusnum,
                p_acc         => p_acc
             );
          END IF;
          p_log.info(
-            p_message_text => 'ФПЗ привязки отчётов выполнена для счёта ' || p_acc || '/' || p_cur || ' (ответ: ' || NVL(l_post_res, 'NULL') || ')',
+            p_message_text => 'Р¤РџР— РїСЂРёРІСЏР·РєРё РѕС‚С‡С‘С‚РѕРІ РІС‹РїРѕР»РЅРµРЅР° РґР»СЏ СЃС‡С‘С‚Р° ' || p_acc || '/' || p_cur || ' (РѕС‚РІРµС‚: ' || NVL(l_post_res, 'NULL') || ')',
             p_action_code  => 'acc_report'
          );
       EXCEPTION
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Report || ' не настроена ? привязка отчёта через ФПЗ пропущена',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Report || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРёРІСЏР·РєР° РѕС‚С‡С‘С‚Р° С‡РµСЂРµР· Р¤РџР— РїСЂРѕРїСѓС‰РµРЅР°',
                   p_action_code  => 'acc_report'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_REPORT_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ привязки отчёта: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїСЂРёРІСЏР·РєРё РѕС‚С‡С‘С‚Р°: ' || SQLERRM,
                   p_action_code => 'acc_report',
                   p_icusnum     => p_icusnum,
                   p_acc         => p_acc,
@@ -2069,7 +2069,7 @@ IS
    END apply_Account_Kig_Trf_Rprt;
 
    /*
-      Ветка 1: Открытие (резервирование) социального счёта (КИГ 3/192 + 3/194)
+      Р’РµС‚РєР° 1: РћС‚РєСЂС‹С‚РёРµ (СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРёРµ) СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ СЃС‡С‘С‚Р° (РљРР“ 3/192 + 3/194)
    */
    FUNCTION open_Social_Account (
       p_item        IN  MI_0202%ROWTYPE,
@@ -2098,7 +2098,7 @@ IS
       p_account  := NULL;
       p_currency := NULL;
 
-      -- 1. Читаем параметры счёта из ФПЗ MIEDO.202.ACC.PARAMS
+      -- 1. Р§РёС‚Р°РµРј РїР°СЂР°РјРµС‚СЂС‹ СЃС‡С‘С‚Р° РёР· Р¤РџР— MIEDO.202.ACC.PARAMS
       BEGIN
          l_params_json := AC.Get_Value2(
             cDefint  => cFps_Acc_Params,
@@ -2115,14 +2115,14 @@ IS
             IF is_Fps_Missing_Err(SQLERRM) THEN
                l_params_json := NULL;
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? берём параметры счёта из настроек РМ (MI_prp)',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Params || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? Р±РµСЂС‘Рј РїР°СЂР°РјРµС‚СЂС‹ СЃС‡С‘С‚Р° РёР· РЅР°СЃС‚СЂРѕРµРє Р Рњ (MI_prp)',
                   p_action_code  => 'acc_params'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_ACC_PARAMS_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ параметров счёта: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїР°СЂР°РјРµС‚СЂРѕРІ СЃС‡С‘С‚Р°: ' || SQLERRM,
                   p_action_code => 'acc_params',
                   p_icusnum     => p_icusnum,
                   p_details     => TO_CLOB(SQLERRM)
@@ -2146,7 +2146,7 @@ IS
 
       IF l_params_json IS NOT NULL THEN
          p_log.info(
-            p_message_text => 'Получены параметры счёта из ФПЗ ' || cFps_Acc_Params,
+            p_message_text => 'РџРѕР»СѓС‡РµРЅС‹ РїР°СЂР°РјРµС‚СЂС‹ СЃС‡С‘С‚Р° РёР· Р¤РџР— ' || cFps_Acc_Params,
             p_action_code  => 'acc_params',
             p_details_text => TO_CLOB(l_params_json)
          );
@@ -2159,15 +2159,15 @@ IS
       l_rezerv  := NVL(l_rezerv,  TO_NUMBER(NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_ACC_REZERV', '1'), ''), '1')));
 
       IF l_acc_name IS NULL THEN
-         l_acc_name := 'Социальный счет ' ||
+         l_acc_name := 'РЎРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡РµС‚ ' ||
             TRIM(p_person.LAST_NAME || ' ' || p_person.FIRST_NAME || ' ' || p_person.MIDDLE_NAME);
       END IF;
 
-      -- 2. Открытие (резервирование) социального счёта через ACCOUNT2.ins_account
+      -- 2. РћС‚РєСЂС‹С‚РёРµ (СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРёРµ) СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ СЃС‡С‘С‚Р° С‡РµСЂРµР· ACCOUNT2.ins_account
       ACCOUNT2.set_gac_cnt;
 
       p_log.info(
-         p_message_text => 'Открытие соц. счёта: icusnum=' || p_icusnum || ', bs2=' || l_bs2 || ', cur=' || l_cur || ', otd=' || l_otd || ', mask_id=' || NVL(TO_CHAR(l_mask_id), 'NULL') || ', rezerv=' || l_rezerv,
+         p_message_text => 'РћС‚РєСЂС‹С‚РёРµ СЃРѕС†. СЃС‡С‘С‚Р°: icusnum=' || p_icusnum || ', bs2=' || l_bs2 || ', cur=' || l_cur || ', otd=' || l_otd || ', mask_id=' || NVL(TO_CHAR(l_mask_id), 'NULL') || ', rezerv=' || l_rezerv,
          p_action_code  => 'acc_create'
       );
 
@@ -2176,7 +2176,7 @@ IS
          p_currency  => l_cur,
          p_customer  => p_icusnum,
          p_bs2       => l_bs2,
-         p_prizn     => 'О',
+         p_prizn     => 'Рћ',
          p_dopen     => TRUNC(SYSDATE),
          p_otd       => l_otd,
          p_name      => l_acc_name,
@@ -2189,7 +2189,7 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_ACC_CREATE_FAILED',
-            p_info        => 'Не удалось завести социальный счёт: ' || NVL(l_err, 'ошибка ACCOUNT2.ins_account'),
+            p_info        => 'РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РІРµСЃС‚Рё СЃРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚: ' || NVL(l_err, 'РѕС€РёР±РєР° ACCOUNT2.ins_account'),
             p_action_code => 'acc_create',
             p_icusnum     => p_icusnum
          );
@@ -2199,7 +2199,7 @@ IS
       p_currency := l_cur;
 
       p_log.info(
-         p_message_text => 'Социальный счёт заведён: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
+         p_message_text => 'РЎРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚ Р·Р°РІРµРґС‘РЅ: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
          p_action_code  => 'acc_create'
       );
 
@@ -2211,14 +2211,14 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_ACC_NOT_UPDATED',
-            p_info        => 'Не удалось сохранить счёт ' || l_acc || ' для ITM_ID=' || p_item.ITM_ID,
+            p_info        => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ СЃС‡С‘С‚ ' || l_acc || ' РґР»СЏ ITM_ID=' || p_item.ITM_ID,
             p_action_code => 'acc_create',
             p_icusnum     => p_icusnum,
             p_acc         => l_acc
          );
       END IF;
 
-      -- Простановка доп. атрибута клиента 829 = '1' (1 - ДА)
+      -- РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РґРѕРї. Р°С‚СЂРёР±СѓС‚Р° РєР»РёРµРЅС‚Р° 829 = '1' (1 - Р”Рђ)
       DECLARE
          l_attr_res MI_ResultCtx.exec_Result_t;
       BEGIN
@@ -2228,7 +2228,7 @@ IS
          END IF;
       END;
 
-      -- 3. Простановка КИГ (3/192 + 3/194), тарифов и отчётов
+      -- 3. РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ (3/192 + 3/194), С‚Р°СЂРёС„РѕРІ Рё РѕС‚С‡С‘С‚РѕРІ
       RETURN apply_Account_Kig_Trf_Rprt(
          p_item        => p_item,
          p_icusnum     => p_icusnum,
@@ -2244,7 +2244,7 @@ IS
    END open_Social_Account;
 
    /*
-      Ветка 2: Открытие социального вклада (создание договора через dj_api.Create_Social_Dog + КИГ 3/193 + 3/194)
+      Р’РµС‚РєР° 2: РћС‚РєСЂС‹С‚РёРµ СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° (СЃРѕР·РґР°РЅРёРµ РґРѕРіРѕРІРѕСЂР° С‡РµСЂРµР· dj_api.Create_Social_Dog + РљРР“ 3/193 + 3/194)
    */
    FUNCTION open_Social_Deposit (
       p_item        IN  MI_0202%ROWTYPE,
@@ -2270,7 +2270,7 @@ IS
       p_account  := NULL;
       p_currency := NULL;
 
-      -- 1. Читаем доп. параметры из ФПЗ MIEDO.202.ACC.PARAMS (если настроена)
+      -- 1. Р§РёС‚Р°РµРј РґРѕРї. РїР°СЂР°РјРµС‚СЂС‹ РёР· Р¤РџР— MIEDO.202.ACC.PARAMS (РµСЃР»Рё РЅР°СЃС‚СЂРѕРµРЅР°)
       BEGIN
          l_params_json := AC.Get_Value2(
             cDefint  => cFps_Acc_Params,
@@ -2287,14 +2287,14 @@ IS
             IF is_Fps_Missing_Err(SQLERRM) THEN
                l_params_json := NULL;
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? используем параметры договора по умолчанию',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Params || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РёСЃРїРѕР»СЊР·СѓРµРј РїР°СЂР°РјРµС‚СЂС‹ РґРѕРіРѕРІРѕСЂР° РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ',
                   p_action_code  => 'acc_params'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_ACC_PARAMS_FPS_ERROR',
-                  p_info        => 'Ошибка вызова ФПЗ параметров вклада: ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїР°СЂР°РјРµС‚СЂРѕРІ РІРєР»Р°РґР°: ' || SQLERRM,
                   p_action_code => 'acc_params',
                   p_icusnum     => p_icusnum,
                   p_details     => TO_CLOB(SQLERRM)
@@ -2311,7 +2311,7 @@ IS
            FROM dual;
       END IF;
 
-      -- Извлекаем счёт (Calculated_Recipient) из subservice_data, если не задан в ФПЗ
+      -- РР·РІР»РµРєР°РµРј СЃС‡С‘С‚ (Calculated_Recipient) РёР· subservice_data, РµСЃР»Рё РЅРµ Р·Р°РґР°РЅ РІ Р¤РџР—
       IF l_acc_prc_out IS NULL AND p_item.SUBSERVICE_DATA IS NOT NULL THEN
          DECLARE
             l_any_str VARCHAR2(32767);
@@ -2327,21 +2327,21 @@ IS
               INTO l_raw_acc
               FROM dual;
 
-            -- Убираем пробелы и переводы строк из самого значения счёта
+            -- РЈР±РёСЂР°РµРј РїСЂРѕР±РµР»С‹ Рё РїРµСЂРµРІРѕРґС‹ СЃС‚СЂРѕРє РёР· СЃР°РјРѕРіРѕ Р·РЅР°С‡РµРЅРёСЏ СЃС‡С‘С‚Р°
             l_acc_prc_out := SUBSTR(REGEXP_REPLACE(l_raw_acc, '[[:space:]]+', ''), 1, 30);
          END;
       END IF;
 
       IF l_params_json IS NOT NULL THEN
          p_log.info(
-            p_message_text => 'Получены параметры вклада из ФПЗ ' || cFps_Acc_Params,
+            p_message_text => 'РџРѕР»СѓС‡РµРЅС‹ РїР°СЂР°РјРµС‚СЂС‹ РІРєР»Р°РґР° РёР· Р¤РџР— ' || cFps_Acc_Params,
             p_action_code  => 'acc_params',
             p_details_text => TO_CLOB(l_params_json)
          );
       END IF;
 
       p_log.info(
-         p_message_text => 'Запуск создания договора соц. вклада (dj_api.Create_Social_Dog): icusnum=' || p_icusnum
+         p_message_text => 'Р—Р°РїСѓСЃРє СЃРѕР·РґР°РЅРёСЏ РґРѕРіРѕРІРѕСЂР° СЃРѕС†. РІРєР»Р°РґР° (dj_api.Create_Social_Dog): icusnum=' || p_icusnum
                            || ', pAccPrcOut=' || NVL(l_acc_prc_out, 'NULL'),
          p_action_code  => 'deposit_dog_create',
          p_details_text => TO_CLOB(
@@ -2354,7 +2354,7 @@ IS
          )
       );
 
-      -- 2. Создание договора социального вклада и открытие счёта через dj_api.Create_Social_Dog
+      -- 2. РЎРѕР·РґР°РЅРёРµ РґРѕРіРѕРІРѕСЂР° СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° Рё РѕС‚РєСЂС‹С‚РёРµ СЃС‡С‘С‚Р° С‡РµСЂРµР· dj_api.Create_Social_Dog
       l_dog_id := dj_api.Create_Social_Dog(
          pCusId     => p_icusnum,
          pDat       => TRUNC(SYSDATE),
@@ -2366,18 +2366,18 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_DEPOSIT_DOG_FAILED',
-            p_info        => NVL(l_dog_err, 'Ошибка создания договора социального вклада в dj_api.Create_Social_Dog'),
+            p_info        => NVL(l_dog_err, 'РћС€РёР±РєР° СЃРѕР·РґР°РЅРёСЏ РґРѕРіРѕРІРѕСЂР° СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° РІ dj_api.Create_Social_Dog'),
             p_action_code => 'deposit_dog_create',
             p_icusnum     => p_icusnum
          );
       END IF;
 
       p_log.info(
-         p_message_text => 'Создан договор социального вклада: dog_id=' || l_dog_id,
+         p_message_text => 'РЎРѕР·РґР°РЅ РґРѕРіРѕРІРѕСЂ СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР°: dog_id=' || l_dog_id,
          p_action_code  => 'deposit_dog_create'
       );
 
-      -- 3. Получаем депозитный счёт, открытый при создании договора в QDG
+      -- 3. РџРѕР»СѓС‡Р°РµРј РґРµРїРѕР·РёС‚РЅС‹Р№ СЃС‡С‘С‚, РѕС‚РєСЂС‹С‚С‹Р№ РїСЂРё СЃРѕР·РґР°РЅРёРё РґРѕРіРѕРІРѕСЂР° РІ QDG
       BEGIN
          SELECT q.CQDGACC, q.CQDGCUR
            INTO l_acc, l_cur
@@ -2392,13 +2392,13 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_DEPOSIT_ACC_NOT_FOUND',
-            p_info        => 'Договор социального вклада ' || l_dog_id || ' создан, но не найден открытый счёт в QDG',
+            p_info        => 'Р”РѕРіРѕРІРѕСЂ СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° ' || l_dog_id || ' СЃРѕР·РґР°РЅ, РЅРѕ РЅРµ РЅР°Р№РґРµРЅ РѕС‚РєСЂС‹С‚С‹Р№ СЃС‡С‘С‚ РІ QDG',
             p_action_code => 'deposit_acc_create',
             p_icusnum     => p_icusnum
          );
       END IF;
 
-      -- Читаем фактический признак резервирования открытого счёта из ACC
+      -- Р§РёС‚Р°РµРј С„Р°РєС‚РёС‡РµСЃРєРёР№ РїСЂРёР·РЅР°Рє СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРёСЏ РѕС‚РєСЂС‹С‚РѕРіРѕ СЃС‡С‘С‚Р° РёР· ACC
       BEGIN
          SELECT NVL(IACCREZERV, 1)
            INTO l_rezerv_fact
@@ -2414,7 +2414,7 @@ IS
       p_currency := l_cur;
 
       p_log.info(
-         p_message_text => 'Счёт социального вклада: ' || l_acc || '/' || l_cur || ' (dog_id=' || l_dog_id || ', rezerv=' || l_rezerv_fact || ')',
+         p_message_text => 'РЎС‡С‘С‚ СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР°: ' || l_acc || '/' || l_cur || ' (dog_id=' || l_dog_id || ', rezerv=' || l_rezerv_fact || ')',
          p_action_code  => 'deposit_acc_create'
       );
 
@@ -2427,14 +2427,14 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_DOG_ID_NOT_UPDATED',
-            p_info        => 'Не удалось сохранить договор ' || l_dog_id || ' и счёт ' || l_acc || ' для ITM_ID=' || p_item.ITM_ID,
+            p_info        => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕС…СЂР°РЅРёС‚СЊ РґРѕРіРѕРІРѕСЂ ' || l_dog_id || ' Рё СЃС‡С‘С‚ ' || l_acc || ' РґР»СЏ ITM_ID=' || p_item.ITM_ID,
             p_action_code => 'deposit_dog_create',
             p_icusnum     => p_icusnum,
             p_acc         => l_acc
          );
       END IF;
 
-      -- Простановка доп. атрибута клиента 829 = '1' (1 - ДА)
+      -- РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РґРѕРї. Р°С‚СЂРёР±СѓС‚Р° РєР»РёРµРЅС‚Р° 829 = '1' (1 - Р”Рђ)
       DECLARE
          l_attr_res MI_ResultCtx.exec_Result_t;
       BEGIN
@@ -2444,7 +2444,7 @@ IS
          END IF;
       END;
 
-      -- 4. Простановка КИГ (3/193 + 3/194), тарифов и отчётов
+      -- 4. РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ (3/193 + 3/194), С‚Р°СЂРёС„РѕРІ Рё РѕС‚С‡С‘С‚РѕРІ
       RETURN apply_Account_Kig_Trf_Rprt(
          p_item        => p_item,
          p_icusnum     => p_icusnum,
@@ -2461,10 +2461,10 @@ IS
 
 
    /*
-      - Получение параметров счёта/вклада из ФПЗ MIEDO.202.ACC.PARAMS (или настроек)
-      - Заведение зарезервированного счёта (ACCOUNT2.ins_account, p_rezerv => 1)
-      - Простановка КИГ: 3/194 (при резервировании) + 3/192 (Соц. счёт) или 3/193 (Соц. вклад)
-      - Привязка тарифов и отчётов по умолчанию через ФПЗ MIEDO.202.ACC.TARIFF и MIEDO.202.ACC.REPORT
+      - РџРѕР»СѓС‡РµРЅРёРµ РїР°СЂР°РјРµС‚СЂРѕРІ СЃС‡С‘С‚Р°/РІРєР»Р°РґР° РёР· Р¤РџР— MIEDO.202.ACC.PARAMS (РёР»Рё РЅР°СЃС‚СЂРѕРµРє)
+      - Р—Р°РІРµРґРµРЅРёРµ Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРЅРѕРіРѕ СЃС‡С‘С‚Р° (ACCOUNT2.ins_account, p_rezerv => 1)
+      - РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“: 3/194 (РїСЂРё СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРёРё) + 3/192 (РЎРѕС†. СЃС‡С‘С‚) РёР»Рё 3/193 (РЎРѕС†. РІРєР»Р°Рґ)
+      - РџСЂРёРІСЏР·РєР° С‚Р°СЂРёС„РѕРІ Рё РѕС‚С‡С‘С‚РѕРІ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.TARIFF Рё MIEDO.202.ACC.REPORT
    */
    /*
    FUNCTION open_Social_Product (
@@ -2498,13 +2498,13 @@ IS
       p_account  := NULL;
       p_currency := NULL;
 
-      -- Определяем тип продукта (вклад или счёт)
+      -- РћРїСЂРµРґРµР»СЏРµРј С‚РёРї РїСЂРѕРґСѓРєС‚Р° (РІРєР»Р°Рґ РёР»Рё СЃС‡С‘С‚)
       l_is_deposit := (
-         INSTR(LOWER(NVL(p_item.AGREEMENT_TYPE, '')), 'вклад') > 0 OR
+         INSTR(LOWER(NVL(p_item.AGREEMENT_TYPE, '')), 'РІРєР»Р°Рґ') > 0 OR
          INSTR(LOWER(NVL(p_item.AGREEMENT_TYPE, '')), 'deposit') > 0
       );
 
-      -- 1. Читаем параметры продукта из ФПЗ MIEDO.202.ACC.PARAMS (ожидаем JSON)
+      -- 1. Р§РёС‚Р°РµРј РїР°СЂР°РјРµС‚СЂС‹ РїСЂРѕРґСѓРєС‚Р° РёР· Р¤РџР— MIEDO.202.ACC.PARAMS (РѕР¶РёРґР°РµРј JSON)
       BEGIN
          l_params_json := AC.Get_Value2(
             cDefint  => cFps_Acc_Params,
@@ -2523,19 +2523,19 @@ IS
                g_has_acc_params := FALSE;
                l_params_json    := NULL;
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Params || ' не настроена ? берём параметры из настроек РМ (MI_prp)',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Params || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? Р±РµСЂС‘Рј РїР°СЂР°РјРµС‚СЂС‹ РёР· РЅР°СЃС‚СЂРѕРµРє Р Рњ (MI_prp)',
                   p_action_code  => 'acc_params'
                );
             ELSE
                RETURN failure_Result(
                   p_code    => 'MI_0202_ACC_PARAMS_FPS_ERROR',
-                  p_info    => 'Ошибка вызова ФПЗ параметров счёта: ' || SQLERRM,
+                  p_info    => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїР°СЂР°РјРµС‚СЂРѕРІ СЃС‡С‘С‚Р°: ' || SQLERRM,
                   p_details => TO_CLOB(SQLERRM)
                );
             END IF;
       END;
 
-      -- Разбор JSON из ФПЗ (если вернулся валидный JSON)
+      -- Р Р°Р·Р±РѕСЂ JSON РёР· Р¤РџР— (РµСЃР»Рё РІРµСЂРЅСѓР»СЃСЏ РІР°Р»РёРґРЅС‹Р№ JSON)
       IF l_params_json IS NOT NULL AND is_Json_Object(TO_CLOB(l_params_json)) THEN
          SELECT JSON_VALUE(l_params_json, '$.bs2'       RETURNING NUMBER NULL ON ERROR),
                 JSON_VALUE(l_params_json, '$.cur'       RETURNING VARCHAR2(3) NULL ON ERROR),
@@ -2550,7 +2550,7 @@ IS
            FROM dual;
       END IF;
 
-      -- Fallback на настройки (MI_prp), если параметры не заданы через ФПЗ
+      -- Fallback РЅР° РЅР°СЃС‚СЂРѕР№РєРё (MI_prp), РµСЃР»Рё РїР°СЂР°РјРµС‚СЂС‹ РЅРµ Р·Р°РґР°РЅС‹ С‡РµСЂРµР· Р¤РџР—
       IF l_bs2 IS NULL THEN
          IF l_is_deposit THEN
             l_bs2 := TO_NUMBER(NULLIF(MI_prp.get_Wsp_Property(202, 'SOC_DEP_BS2', '42301'), ''));
@@ -2573,11 +2573,11 @@ IS
 
       IF l_acc_name IS NULL THEN
          l_acc_name :=
-            CASE WHEN l_is_deposit THEN 'Социальный вклад ' ELSE 'Социальный счет ' END ||
+            CASE WHEN l_is_deposit THEN 'РЎРѕС†РёР°Р»СЊРЅС‹Р№ РІРєР»Р°Рґ ' ELSE 'РЎРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡РµС‚ ' END ||
             TRIM(p_person.LAST_NAME || ' ' || p_person.FIRST_NAME || ' ' || p_person.MIDDLE_NAME);
       END IF;
 
-      -- 2. Открытие (резервирование) счёта/вклада через ACCOUNT2.ins_account
+      -- 2. РћС‚РєСЂС‹С‚РёРµ (СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРёРµ) СЃС‡С‘С‚Р°/РІРєР»Р°РґР° С‡РµСЂРµР· ACCOUNT2.ins_account
       ACCOUNT2.set_gac_cnt;
 
       l_ok := ACCOUNT2.ins_account(
@@ -2585,7 +2585,7 @@ IS
          p_currency  => l_cur,
          p_customer  => p_icusnum,
          p_bs2       => l_bs2,
-         p_prizn     => 'О',
+         p_prizn     => 'Рћ',
          p_dopen     => TRUNC(SYSDATE),
          p_otd       => l_otd,
          p_name      => l_acc_name,
@@ -2597,7 +2597,7 @@ IS
       IF NOT l_ok OR l_acc IS NULL THEN
          RETURN failure_Result(
             p_code => 'MI_0202_ACC_CREATE_FAILED',
-            p_info => 'Не удалось завести счёт/вклад: ' || NVL(l_err, 'ошибка ACCOUNT2.ins_account')
+            p_info => 'РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РІРµСЃС‚Рё СЃС‡С‘С‚/РІРєР»Р°Рґ: ' || NVL(l_err, 'РѕС€РёР±РєР° ACCOUNT2.ins_account')
          );
       END IF;
 
@@ -2605,11 +2605,11 @@ IS
       p_currency := l_cur;
 
       p_log.info(
-         p_message_text => 'Счёт заведён: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
+         p_message_text => 'РЎС‡С‘С‚ Р·Р°РІРµРґС‘РЅ: ' || l_acc || '/' || l_cur || ' (rezerv=' || l_rezerv || ')',
          p_action_code  => 'acc_create'
       );
 
-      -- 3. Пункт 3 ТЗ: Простановка КИГ на счёт (через ФПЗ MIEDO.202.ACC.KIG или по умолчанию)
+      -- 3. РџСѓРЅРєС‚ 3 РўР—: РџСЂРѕСЃС‚Р°РЅРѕРІРєР° РљРР“ РЅР° СЃС‡С‘С‚ (С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.KIG РёР»Рё РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ)
       DECLARE
          l_acc_kig_str  VARCHAR2(4000);
          l_use_def_kig  BOOLEAN := FALSE;
@@ -2648,19 +2648,19 @@ IS
                IF is_Fps_Missing_Err(SQLERRM) THEN
                   l_use_def_kig := TRUE;
                   p_log.info(
-                     p_message_text => 'ФПЗ ' || cFps_Acc_Kig || ' не настроена ? проставляем КИГ по умолчанию',
+                     p_message_text => 'Р¤РџР— ' || cFps_Acc_Kig || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРѕСЃС‚Р°РІР»СЏРµРј РљРР“ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ',
                      p_action_code  => 'acc_kig'
                   );
                ELSE
                   RETURN failure_Result(
                      p_code    => 'MI_0202_ACC_KIG_FPS_ERROR',
-                     p_info    => 'Ошибка вызова ФПЗ КИГ счёта: ' || SQLERRM,
+                     p_info    => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РљРР“ СЃС‡С‘С‚Р°: ' || SQLERRM,
                      p_details => TO_CLOB(SQLERRM)
                   );
                END IF;
          END;
 
-         -- Fallback по умолчанию, если ФПЗ MIEDO.202.ACC.KIG не настроена
+         -- Fallback РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ, РµСЃР»Рё Р¤РџР— MIEDO.202.ACC.KIG РЅРµ РЅР°СЃС‚СЂРѕРµРЅР°
          IF l_use_def_kig THEN
             IF l_rezerv = 1 THEN
                l_kig_err := ACCOUNT2.ins_acc_catnum(
@@ -2672,7 +2672,7 @@ IS
                IF l_kig_err IS NOT NULL THEN
                   RETURN failure_Result(
                      p_code => 'MI_0202_KIG_194_FAILED',
-                     p_info => 'Ошибка простановки КИГ 3/194: ' || l_kig_err
+                     p_info => 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ 3/194: ' || l_kig_err
                   );
                END IF;
             END IF;
@@ -2688,12 +2688,12 @@ IS
             IF l_kig_err IS NOT NULL THEN
                RETURN failure_Result(
                   p_code => 'MI_0202_KIG_PRODUCT_FAILED',
-                  p_info => 'Ошибка простановки КИГ ' || cCat_Account || '/' || l_product_grp || ': ' || l_kig_err
+                  p_info => 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ ' || cCat_Account || '/' || l_product_grp || ': ' || l_kig_err
                );
             END IF;
          END IF;
 
-         -- Гарантируем наличие КИГ 3/194 при заведении счёта в состоянии ?Зарезервирован?
+         -- Р“Р°СЂР°РЅС‚РёСЂСѓРµРј РЅР°Р»РёС‡РёРµ РљРР“ 3/194 РїСЂРё Р·Р°РІРµРґРµРЅРёРё СЃС‡С‘С‚Р° РІ СЃРѕСЃС‚РѕСЏРЅРёРё ?Р—Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅ?
          IF l_rezerv = 1 THEN
             l_kig_err := ACCOUNT2.ins_acc_catnum(
                pAcc => l_acc,
@@ -2704,13 +2704,13 @@ IS
             IF l_kig_err IS NOT NULL THEN
                RETURN failure_Result(
                   p_code => 'MI_0202_KIG_194_FAILED',
-                  p_info => 'Ошибка простановки КИГ 3/194: ' || l_kig_err
+                  p_info => 'РћС€РёР±РєР° РїСЂРѕСЃС‚Р°РЅРѕРІРєРё РљРР“ 3/194: ' || l_kig_err
                );
             END IF;
          END IF;
       END;
 
-      -- Если из ФПЗ MIEDO.202.ACC.PARAMS передан ID тарифной схемы РКО ? привязываем её
+      -- Р•СЃР»Рё РёР· Р¤РџР— MIEDO.202.ACC.PARAMS РїРµСЂРµРґР°РЅ ID С‚Р°СЂРёС„РЅРѕР№ СЃС…РµРјС‹ Р РљРћ ? РїСЂРёРІСЏР·С‹РІР°РµРј РµС‘
       IF l_schema_id IS NOT NULL THEN
          ACCOUNT2.Parse_RKO_Schema(
             p_account  => l_acc,
@@ -2719,7 +2719,7 @@ IS
          );
       END IF;
 
-      -- 4. Пункт 4 ТЗ: Привязка тарифов к социальному счёту через ФПЗ MIEDO.202.ACC.TARIFF
+      -- 4. РџСѓРЅРєС‚ 4 РўР—: РџСЂРёРІСЏР·РєР° С‚Р°СЂРёС„РѕРІ Рє СЃРѕС†РёР°Р»СЊРЅРѕРјСѓ СЃС‡С‘С‚Сѓ С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.TARIFF
       BEGIN
          l_post_res := AC.Get_Value2(
             cDefint  => cFps_Acc_Tariff,
@@ -2736,26 +2736,26 @@ IS
          IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
             RETURN failure_Result(
                p_code => 'MI_0202_TARIFF_REJECTED',
-               p_info => 'Ошибка привязки тарифа: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+               p_info => 'РћС€РёР±РєР° РїСЂРёРІСЏР·РєРё С‚Р°СЂРёС„Р°: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
             );
          END IF;
       EXCEPTION
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'ФПЗ ' || cFps_Acc_Tariff || ' не настроена ? привязка тарифа через ФПЗ пропущена',
+                  p_message_text => 'Р¤РџР— ' || cFps_Acc_Tariff || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРёРІСЏР·РєР° С‚Р°СЂРёС„Р° С‡РµСЂРµР· Р¤РџР— РїСЂРѕРїСѓС‰РµРЅР°',
                   p_action_code  => 'acc_tariff'
                );
             ELSE
                RETURN failure_Result(
                   p_code    => 'MI_0202_TARIFF_FPS_ERROR',
-                  p_info    => 'Ошибка вызова ФПЗ привязки тарифа: ' || SQLERRM,
+                  p_info    => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїСЂРёРІСЏР·РєРё С‚Р°СЂРёС„Р°: ' || SQLERRM,
                   p_details => TO_CLOB(SQLERRM)
                );
             END IF;
       END;
 
-      -- 5. Пункт 5 ТЗ: Привязка отчёта к социальному счёту через ФПЗ MIEDO.202.ACC.REPORT
+      -- 5. РџСѓРЅРєС‚ 5 РўР—: РџСЂРёРІСЏР·РєР° РѕС‚С‡С‘С‚Р° Рє СЃРѕС†РёР°Р»СЊРЅРѕРјСѓ СЃС‡С‘С‚Сѓ С‡РµСЂРµР· Р¤РџР— MIEDO.202.ACC.REPORT
       BEGIN
          l_post_res := AC.Get_Value2(
             cDefint  => cFps_Acc_Report,
@@ -2772,20 +2772,20 @@ IS
          IF l_post_res IS NOT NULL AND UPPER(SUBSTR(TRIM(l_post_res), 1, 3)) = 'ERR' THEN
             RETURN failure_Result(
                p_code => 'MI_0202_REPORT_REJECTED',
-               p_info => 'Ошибка привязки отчёта: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
+               p_info => 'РћС€РёР±РєР° РїСЂРёРІСЏР·РєРё РѕС‚С‡С‘С‚Р°: ' || LTRIM(SUBSTR(TRIM(l_post_res), 4), ': ')
             );
          END IF;
       EXCEPTION
       WHEN OTHERS THEN
          IF is_Fps_Missing_Err(SQLERRM) THEN
             p_log.info(
-               p_message_text => 'ФПЗ ' || cFps_Acc_Report || ' не настроена ? привязка отчёта через ФПЗ пропущена',
+               p_message_text => 'Р¤РџР— ' || cFps_Acc_Report || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? РїСЂРёРІСЏР·РєР° РѕС‚С‡С‘С‚Р° С‡РµСЂРµР· Р¤РџР— РїСЂРѕРїСѓС‰РµРЅР°',
                p_action_code  => 'acc_report'
             );
          ELSE
             RETURN failure_Result(
                p_code    => 'MI_0202_REPORT_FPS_ERROR',
-               p_info    => 'Ошибка вызова ФПЗ привязки отчёта: ' || SQLERRM,
+               p_info    => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— РїСЂРёРІСЏР·РєРё РѕС‚С‡С‘С‚Р°: ' || SQLERRM,
                p_details => TO_CLOB(SQLERRM)
             );
          END IF;
@@ -2793,7 +2793,7 @@ IS
 
       RETURN success_Result(
          p_code => 'MI_0202_ACC_OPENED',
-         p_info => 'Открыт счёт ' || l_acc || '/' || l_cur
+         p_info => 'РћС‚РєСЂС‹С‚ СЃС‡С‘С‚ ' || l_acc || '/' || l_cur
       );
    END open_Social_Product;
    */
@@ -2836,9 +2836,9 @@ IS
          CASE WHEN p_person.MIDDLE_NAME IS NOT NULL THEN ' ' || p_person.MIDDLE_NAME ELSE '' END
       );
 
-      l_bank_name := NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'BANK_NAME', ''), ''), 'Банк');
+      l_bank_name := NVL(NULLIF(MI_prp.get_Wsp_Property(202, 'BANK_NAME', ''), ''), 'Р‘Р°РЅРє');
 
-      -- 3. Данные договора вклада из QDG (если есть DOG_ID)
+      -- 3. Р”Р°РЅРЅС‹Рµ РґРѕРіРѕРІРѕСЂР° РІРєР»Р°РґР° РёР· QDG (РµСЃР»Рё РµСЃС‚СЊ DOG_ID)
       IF p_item.DOG_ID IS NOT NULL THEN
          BEGIN
             SELECT TO_CHAR(q.IQDGNUM),
@@ -2859,7 +2859,7 @@ IS
          END;
       END IF;
 
-      -- Если номера договора/дат ещё нет в QDG (например, для счёта или неподписанного договора)
+      -- Р•СЃР»Рё РЅРѕРјРµСЂР° РґРѕРіРѕРІРѕСЂР°/РґР°С‚ РµС‰С‘ РЅРµС‚ РІ QDG (РЅР°РїСЂРёРјРµСЂ, РґР»СЏ СЃС‡С‘С‚Р° РёР»Рё РЅРµРїРѕРґРїРёСЃР°РЅРЅРѕРіРѕ РґРѕРіРѕРІРѕСЂР°)
       l_dog_num  := NVL(l_dog_num, NVL(p_item.ACC_NUM, p_item.ORDER_ID));
       l_dog_date := NVL(l_dog_date, TO_CHAR(CAST(p_item.CREATED_AT AS DATE), 'DD.MM.YYYY'));
       l_date_10d := NVL(l_date_10d, TO_CHAR(CAST(p_item.CREATED_AT AS DATE) + 10, 'DD.MM.YYYY'));
@@ -2881,27 +2881,27 @@ IS
            FROM dual;
       END IF;
 
-      l_text := REPLACE(l_text, '(Номер_Заявки)',         NVL(p_item.ORDER_ID, ''));
-      l_text := REPLACE(l_text, '(Дата_Заявки)',          TO_CHAR(CAST(p_item.CREATED_AT AS DATE), 'DD.MM.YYYY'));
-      l_text := REPLACE(l_text, '(Имя_Отчество)',         NVL(l_client_name, 'Клиент'));
-      l_text := REPLACE(l_text, '(Наименование_Банка)',   l_bank_name);
-      l_text := REPLACE(l_text, '(Номер_Договора)',       NVL(l_dog_num, ''));
-      l_text := REPLACE(l_text, '(Дата_Договора)',        NVL(l_dog_date, ''));
-      l_text := REPLACE(l_text, '(Номер_Счета)',          NVL(p_item.ACC_NUM, ''));
-      l_text := REPLACE(l_text, '(Номер_Счета_Вклада)',   NVL(p_item.ACC_NUM, ''));
-      l_text := REPLACE(l_text, '(Дата_10_Дней)',         NVL(l_date_10d, ''));
-      l_text := REPLACE(l_text, '(Сумма_Вклада)',         NVL(l_ext_sum, ''));
-      l_text := REPLACE(l_text, '(Ставка)',               NVL(l_ext_rate, ''));
-      l_text := REPLACE(l_text, '(Новая_Ставка)',         NVL(l_ext_new_rate, ''));
-      l_text := REPLACE(l_text, '(Дата_Заключения)',      NVL(l_ext_concl_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
-      l_text := REPLACE(l_text, '(Дата_Окончания)',       NVL(NVL(l_ext_end_dt, l_dog_end_date), ''));
-      l_text := REPLACE(l_text, '(Новая_Дата_Окончания)', NVL(l_ext_new_end, ''));
-      l_text := REPLACE(l_text, '(Дата_Продления)',       NVL(l_ext_prol_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
-      l_text := REPLACE(l_text, '(Дата_Изменения)',       NVL(l_ext_chg_dt, ''));
-      l_text := REPLACE(l_text, '(Счет_Процентов)',       NVL(l_prc_acc, ''));
-      l_text := REPLACE(l_text, '(Счет_Возврата)',        NVL(NVL(l_ext_ret_acc, l_prc_acc), ''));
-      l_text := REPLACE(l_text, '(Новый_Тариф)',          NVL(l_ext_tariff, ''));
-      l_text := REPLACE(l_text, '(Причина_Отказа)',       NVL(p_reject_reason, NVL(DBMS_LOB.SUBSTR(p_item.CRES_INFO, 1000, 1), 'Отказ Банка')));
+      l_text := REPLACE(l_text, '(РќРѕРјРµСЂ_Р—Р°СЏРІРєРё)',         NVL(p_item.ORDER_ID, ''));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_Р—Р°СЏРІРєРё)',          TO_CHAR(CAST(p_item.CREATED_AT AS DATE), 'DD.MM.YYYY'));
+      l_text := REPLACE(l_text, '(РРјСЏ_РћС‚С‡РµСЃС‚РІРѕ)',         NVL(l_client_name, 'РљР»РёРµРЅС‚'));
+      l_text := REPLACE(l_text, '(РќР°РёРјРµРЅРѕРІР°РЅРёРµ_Р‘Р°РЅРєР°)',   l_bank_name);
+      l_text := REPLACE(l_text, '(РќРѕРјРµСЂ_Р”РѕРіРѕРІРѕСЂР°)',       NVL(l_dog_num, ''));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_Р”РѕРіРѕРІРѕСЂР°)',        NVL(l_dog_date, ''));
+      l_text := REPLACE(l_text, '(РќРѕРјРµСЂ_РЎС‡РµС‚Р°)',          NVL(p_item.ACC_NUM, ''));
+      l_text := REPLACE(l_text, '(РќРѕРјРµСЂ_РЎС‡РµС‚Р°_Р’РєР»Р°РґР°)',   NVL(p_item.ACC_NUM, ''));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_10_Р”РЅРµР№)',         NVL(l_date_10d, ''));
+      l_text := REPLACE(l_text, '(РЎСѓРјРјР°_Р’РєР»Р°РґР°)',         NVL(l_ext_sum, ''));
+      l_text := REPLACE(l_text, '(РЎС‚Р°РІРєР°)',               NVL(l_ext_rate, ''));
+      l_text := REPLACE(l_text, '(РќРѕРІР°СЏ_РЎС‚Р°РІРєР°)',         NVL(l_ext_new_rate, ''));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_Р—Р°РєР»СЋС‡РµРЅРёСЏ)',      NVL(l_ext_concl_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_РћРєРѕРЅС‡Р°РЅРёСЏ)',       NVL(NVL(l_ext_end_dt, l_dog_end_date), ''));
+      l_text := REPLACE(l_text, '(РќРѕРІР°СЏ_Р”Р°С‚Р°_РћРєРѕРЅС‡Р°РЅРёСЏ)', NVL(l_ext_new_end, ''));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_РџСЂРѕРґР»РµРЅРёСЏ)',       NVL(l_ext_prol_dt, TO_CHAR(SYSDATE, 'DD.MM.YYYY')));
+      l_text := REPLACE(l_text, '(Р”Р°С‚Р°_РР·РјРµРЅРµРЅРёСЏ)',       NVL(l_ext_chg_dt, ''));
+      l_text := REPLACE(l_text, '(РЎС‡РµС‚_РџСЂРѕС†РµРЅС‚РѕРІ)',       NVL(l_prc_acc, ''));
+      l_text := REPLACE(l_text, '(РЎС‡РµС‚_Р’РѕР·РІСЂР°С‚Р°)',        NVL(NVL(l_ext_ret_acc, l_prc_acc), ''));
+      l_text := REPLACE(l_text, '(РќРѕРІС‹Р№_РўР°СЂРёС„)',          NVL(l_ext_tariff, ''));
+      l_text := REPLACE(l_text, '(РџСЂРёС‡РёРЅР°_РћС‚РєР°Р·Р°)',       NVL(p_reject_reason, NVL(DBMS_LOB.SUBSTR(p_item.CRES_INFO, 1000, 1), 'РћС‚РєР°Р· Р‘Р°РЅРєР°')));
 
       RETURN SUBSTR(l_text, 1, 2000);
    END render_Notification_Text;
@@ -2960,7 +2960,7 @@ IS
          RETURN log_And_Fail(
             p_log         => l_log,
             p_code        => 'MI_0202_NTM_ITEM_NOT_FOUND',
-            p_info        => 'Не найдена заявка MI_0202 для отправки уведомления (type=' || p_type_cd || ', inum=' || p_inum
+            p_info        => 'РќРµ РЅР°Р№РґРµРЅР° Р·Р°СЏРІРєР° MI_0202 РґР»СЏ РѕС‚РїСЂР°РІРєРё СѓРІРµРґРѕРјР»РµРЅРёСЏ (type=' || p_type_cd || ', inum=' || p_inum
                              || ', dog_id=' || NVL(TO_CHAR(p_dog_id), 'NULL') || ', acc_num=' || NVL(p_acc_num, 'NULL') || ')',
             p_action_code => 'notify'
          );
@@ -2993,7 +2993,7 @@ IS
             RETURN log_And_Fail(
                p_log         => l_log,
                p_code        => 'MI_0202_NTM_TEMPLATE_NOT_FOUND',
-               p_info        => 'Не найден шаблон уведомления в MI_0202_NTM для TYPE_CD=' || p_type_cd || ', INUM=' || p_inum,
+               p_info        => 'РќРµ РЅР°Р№РґРµРЅ С€Р°Р±Р»РѕРЅ СѓРІРµРґРѕРјР»РµРЅРёСЏ РІ MI_0202_NTM РґР»СЏ TYPE_CD=' || p_type_cd || ', INUM=' || p_inum,
                p_action_code => 'notify',
                p_icusnum     => l_item.ICUSNUM,
                p_acc         => l_item.ACC_NUM
@@ -3014,7 +3014,7 @@ IS
       l_event_code := TRIM(p_type_cd) || '_' || TO_CHAR(p_inum);
 
       l_log.info(
-         p_message_text => 'Формирование уведомления ' || l_event_code || ' (ntf_cd=' || l_ntf_row.NTF_CD || ', full=' || CASE WHEN l_use_full THEN 'Y' ELSE 'N' END || ')',
+         p_message_text => 'Р¤РѕСЂРјРёСЂРѕРІР°РЅРёРµ СѓРІРµРґРѕРјР»РµРЅРёСЏ ' || l_event_code || ' (ntf_cd=' || l_ntf_row.NTF_CD || ', full=' || CASE WHEN l_use_full THEN 'Y' ELSE 'N' END || ')',
          p_action_code  => 'notify',
          p_details_text => TO_CLOB(l_msg_text)
       );
@@ -3043,7 +3043,7 @@ IS
          ROLLBACK;
          RETURN failure_From_Cause(
             p_code  => 'MI_0202_NTM_CREATE_RSP_FAILED',
-            p_info  => 'Ошибка создания ответа в MI_Response_Api для уведомления ' || l_event_code,
+            p_info  => 'РћС€РёР±РєР° СЃРѕР·РґР°РЅРёСЏ РѕС‚РІРµС‚Р° РІ MI_Response_Api РґР»СЏ СѓРІРµРґРѕРјР»РµРЅРёСЏ ' || l_event_code,
             p_cause => l_rsp_res
          );
       END IF;
@@ -3056,7 +3056,7 @@ IS
          ROLLBACK;
          RETURN failure_From_Cause(
             p_code  => 'MI_0202_NTM_READY_FAILED',
-            p_info  => 'Ошибка перевода уведомления rsp_id=' || l_rsp_id || ' в статус READY',
+            p_info  => 'РћС€РёР±РєР° РїРµСЂРµРІРѕРґР° СѓРІРµРґРѕРјР»РµРЅРёСЏ rsp_id=' || l_rsp_id || ' РІ СЃС‚Р°С‚СѓСЃ READY',
             p_cause => l_ready_res
          );
       END IF;
@@ -3064,11 +3064,11 @@ IS
       COMMIT;
 
       l_log.info(
-         p_message_text => 'Уведомление ' || l_event_code || ' поставлено в очередь READY: rsp_id=' || l_rsp_id || ', отправка через MI_mbus.send_Response',
+         p_message_text => 'РЈРІРµРґРѕРјР»РµРЅРёРµ ' || l_event_code || ' РїРѕСЃС‚Р°РІР»РµРЅРѕ РІ РѕС‡РµСЂРµРґСЊ READY: rsp_id=' || l_rsp_id || ', РѕС‚РїСЂР°РІРєР° С‡РµСЂРµР· MI_mbus.send_Response',
          p_action_code  => 'notify'
       );
 
-      -- Отправляем готовое READY-уведомление в шину сообщений
+      -- РћС‚РїСЂР°РІР»СЏРµРј РіРѕС‚РѕРІРѕРµ READY-СѓРІРµРґРѕРјР»РµРЅРёРµ РІ С€РёРЅСѓ СЃРѕРѕР±С‰РµРЅРёР№
       MI_mbus.send_Response(
          p_rsp_id => l_rsp_id,
          p_result => l_mbus_res
@@ -3078,7 +3078,7 @@ IS
          l_result := log_And_Fail(
             p_log         => l_log,
             p_code        => 'MI_0202_NTM_MBUS_SEND_FAILED',
-            p_info        => 'Ошибка отправки в шину MI_mbus.send_Response: [' || l_mbus_res.result_code || '] ' || l_mbus_res.result_info,
+            p_info        => 'РћС€РёР±РєР° РѕС‚РїСЂР°РІРєРё РІ С€РёРЅСѓ MI_mbus.send_Response: [' || l_mbus_res.result_code || '] ' || l_mbus_res.result_info,
             p_action_code => 'notify',
             p_icusnum     => l_item.ICUSNUM,
             p_acc         => l_item.ACC_NUM,
@@ -3089,7 +3089,7 @@ IS
       END IF;
 
       l_log.info(
-         p_message_text => 'Уведомление ' || l_event_code || ' отправлено в шину (MI_mbus): rsp_id=' || l_rsp_id,
+         p_message_text => 'РЈРІРµРґРѕРјР»РµРЅРёРµ ' || l_event_code || ' РѕС‚РїСЂР°РІР»РµРЅРѕ РІ С€РёРЅСѓ (MI_mbus): rsp_id=' || l_rsp_id,
          p_action_code  => 'notify'
       );
 
@@ -3097,7 +3097,7 @@ IS
 
       l_result := success_Result(
          p_code   => 'MI_0202_NTM_SENT',
-         p_info   => 'Уведомление ' || l_event_code || ' сформировано и отправлено (rsp_id=' || l_rsp_id || ')',
+         p_info   => 'РЈРІРµРґРѕРјР»РµРЅРёРµ ' || l_event_code || ' СЃС„РѕСЂРјРёСЂРѕРІР°РЅРѕ Рё РѕС‚РїСЂР°РІР»РµРЅРѕ (rsp_id=' || l_rsp_id || ')',
          p_req_id => l_item.REQ_ID,
          p_itm_id => l_target_itm_id
       );
@@ -3111,7 +3111,7 @@ IS
          l_result := log_And_Fail(
             p_log         => l_log,
             p_code        => 'MI_0202_NTM_UNEXPECTED_ERROR',
-            p_info        => 'Непредвиденная ошибка при формировании уведомления: ' || SQLERRM,
+            p_info        => 'РќРµРїСЂРµРґРІРёРґРµРЅРЅР°СЏ РѕС€РёР±РєР° РїСЂРё С„РѕСЂРјРёСЂРѕРІР°РЅРёРё СѓРІРµРґРѕРјР»РµРЅРёСЏ: ' || SQLERRM,
             p_action_code => 'notify',
             p_details     => TO_CLOB(DBMS_UTILITY.FORMAT_ERROR_BACKTRACE)
          );
@@ -3160,13 +3160,13 @@ IS
    END send_Notification;
 
    /*
-      Полный цикл обработки заявления 0202:
-      1. Проверка вида договора (счёт или вклад)
-      2. Проверка / поиск / создание клиента в АБС и привязка icusnum
-      3. Проверка отсутствия у клиента второго счёта/вклада с той же категорией (3/192 или 3/193)
-      4. Дополнительные проверки по справочникам
-      5. Вилка: открытие социального счёта (open_Social_Account) или социального вклада (open_Social_Deposit)
-      6. Вызов финальной ФПЗ MIEDO.202.CHECK (если настроена)
+      РџРѕР»РЅС‹Р№ С†РёРєР» РѕР±СЂР°Р±РѕС‚РєРё Р·Р°СЏРІР»РµРЅРёСЏ 0202:
+      1. РџСЂРѕРІРµСЂРєР° РІРёРґР° РґРѕРіРѕРІРѕСЂР° (СЃС‡С‘С‚ РёР»Рё РІРєР»Р°Рґ)
+      2. РџСЂРѕРІРµСЂРєР° / РїРѕРёСЃРє / СЃРѕР·РґР°РЅРёРµ РєР»РёРµРЅС‚Р° РІ РђР‘РЎ Рё РїСЂРёРІСЏР·РєР° icusnum
+      3. РџСЂРѕРІРµСЂРєР° РѕС‚СЃСѓС‚СЃС‚РІРёСЏ Сѓ РєР»РёРµРЅС‚Р° РІС‚РѕСЂРѕРіРѕ СЃС‡С‘С‚Р°/РІРєР»Р°РґР° СЃ С‚РѕР№ Р¶Рµ РєР°С‚РµРіРѕСЂРёРµР№ (3/192 РёР»Рё 3/193)
+      4. Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅС‹Рµ РїСЂРѕРІРµСЂРєРё РїРѕ СЃРїСЂР°РІРѕС‡РЅРёРєР°Рј
+      5. Р’РёР»РєР°: РѕС‚РєСЂС‹С‚РёРµ СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ СЃС‡С‘С‚Р° (open_Social_Account) РёР»Рё СЃРѕС†РёР°Р»СЊРЅРѕРіРѕ РІРєР»Р°РґР° (open_Social_Deposit)
+      6. Р’С‹Р·РѕРІ С„РёРЅР°Р»СЊРЅРѕР№ Р¤РџР— MIEDO.202.CHECK (РµСЃР»Рё РЅР°СЃС‚СЂРѕРµРЅР°)
    */
    FUNCTION process_Social_Account_Request (
       p_itm_id IN MI_0202.ITM_ID%TYPE,
@@ -3180,7 +3180,7 @@ IS
       l_addresses    Address_Row_List_t;
 
       l_agr_lower    VARCHAR2(200);
-      l_product_type VARCHAR2(20); -- 'ACCOUNT' или 'DEPOSIT'
+      l_product_type VARCHAR2(20); -- 'ACCOUNT' РёР»Рё 'DEPOSIT'
       l_target_grp   NUMBER;
       l_dup_cnt      NUMBER;
 
@@ -3204,33 +3204,33 @@ IS
          p_itm_id => p_itm_id
       );
 
-      -- Шаг 1: Определяем и валидируем тип продукта в заявке (либо счёт, либо вклад)
+      -- РЁР°Рі 1: РћРїСЂРµРґРµР»СЏРµРј Рё РІР°Р»РёРґРёСЂСѓРµРј С‚РёРї РїСЂРѕРґСѓРєС‚Р° РІ Р·Р°СЏРІРєРµ (Р»РёР±Рѕ СЃС‡С‘С‚, Р»РёР±Рѕ РІРєР»Р°Рґ)
       l_agr_lower := LOWER(TRIM(NVL(l_item.AGREEMENT_TYPE, '')));
 
-      IF INSTR(l_agr_lower, 'вклад') > 0 OR INSTR(l_agr_lower, 'deposit') > 0 THEN
+      IF INSTR(l_agr_lower, 'РІРєР»Р°Рґ') > 0 OR INSTR(l_agr_lower, 'deposit') > 0 THEN
          l_product_type := 'DEPOSIT';
          l_target_grp   := cGrp_Soc_Deposit; -- 193
-      ELSIF INSTR(l_agr_lower, 'счет') > 0 OR INSTR(l_agr_lower, 'счёт') > 0 OR INSTR(l_agr_lower, 'account') > 0 THEN
+      ELSIF INSTR(l_agr_lower, 'СЃС‡РµС‚') > 0 OR INSTR(l_agr_lower, 'СЃС‡С‘С‚') > 0 OR INSTR(l_agr_lower, 'account') > 0 THEN
          l_product_type := 'ACCOUNT';
          l_target_grp   := cGrp_Soc_Account; -- 192
       ELSE
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_UNKNOWN_PRODUCT_TYPE',
-            p_info        => 'Не удалось однозначно определить продукт (социальный счёт или вклад): ' || NVL(l_item.AGREEMENT_TYPE, 'не указан'),
+            p_info        => 'РќРµ СѓРґР°Р»РѕСЃСЊ РѕРґРЅРѕР·РЅР°С‡РЅРѕ РѕРїСЂРµРґРµР»РёС‚СЊ РїСЂРѕРґСѓРєС‚ (СЃРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚ РёР»Рё РІРєР»Р°Рґ): ' || NVL(l_item.AGREEMENT_TYPE, 'РЅРµ СѓРєР°Р·Р°РЅ'),
             p_action_code => 'validate_product'
          );
       END IF;
 
       p_log.info(
-         p_message_text => 'Старт обработки заявления 0202: product_type=' || l_product_type
+         p_message_text => 'РЎС‚Р°СЂС‚ РѕР±СЂР°Р±РѕС‚РєРё Р·Р°СЏРІР»РµРЅРёСЏ 0202: product_type=' || l_product_type
                            || ', agreement_type=[' || NVL(l_item.AGREEMENT_TYPE, 'NULL') || ']'
                            || ', kind=[' || NVL(l_item.KIND, 'NULL') || ']'
                            || ', order_id=' || NVL(l_item.ORDER_ID, 'NULL'),
          p_action_code  => 'validate_product'
       );
 
-      -- Шаг 2: Поиск или заведение клиента
+      -- РЁР°Рі 2: РџРѕРёСЃРє РёР»Рё Р·Р°РІРµРґРµРЅРёРµ РєР»РёРµРЅС‚Р°
       l_step_res := resolve_Or_Create_Customer(
          p_itm_id         => p_itm_id,
          p_person         => l_person,
@@ -3245,7 +3245,7 @@ IS
          RETURN l_step_res;
       END IF;
 
-      -- Фиксируем привязку клиента АБС в MI_0202 и MI_PERSON
+      -- Р¤РёРєСЃРёСЂСѓРµРј РїСЂРёРІСЏР·РєСѓ РєР»РёРµРЅС‚Р° РђР‘РЎ РІ MI_0202 Рё MI_PERSON
       UPDATE MI_0202
          SET ICUSNUM = l_icusnum
        WHERE ITM_ID  = p_itm_id;
@@ -3263,7 +3263,7 @@ IS
          p_icusnum => l_icusnum
       );
 
-      -- Шаг 3: Проверка отсутствия у клиента второго счёта/вклада с той же категорией (3/192 или 3/193)
+      -- РЁР°Рі 3: РџСЂРѕРІРµСЂРєР° РѕС‚СЃСѓС‚СЃС‚РІРёСЏ Сѓ РєР»РёРµРЅС‚Р° РІС‚РѕСЂРѕРіРѕ СЃС‡С‘С‚Р°/РІРєР»Р°РґР° СЃ С‚РѕР№ Р¶Рµ РєР°С‚РµРіРѕСЂРёРµР№ (3/192 РёР»Рё 3/193)
       SELECT COUNT(1)
         INTO l_dup_cnt
         FROM ACC a
@@ -3271,7 +3271,7 @@ IS
           ON g.CGACACC = a.CACCACC
          AND g.CGACCUR = a.CACCCUR
        WHERE a.IACCCUS = l_icusnum
-         AND a.CACCPRIZN IN ('О', 'З')
+         AND a.CACCPRIZN IN ('Рћ', 'Р—')
          AND g.IGACCAT = cCat_Account
          AND g.IGACNUM = l_target_grp;
 
@@ -3279,19 +3279,19 @@ IS
          RETURN log_And_Fail(
             p_log         => p_log,
             p_code        => 'MI_0202_DUPLICATE_PRODUCT',
-            p_info        => 'У клиента уже имеется действующий или зарезервированный ' ||
-                             CASE WHEN l_product_type = 'DEPOSIT' THEN 'социальный вклад' ELSE 'социальный счёт' END,
+            p_info        => 'РЈ РєР»РёРµРЅС‚Р° СѓР¶Рµ РёРјРµРµС‚СЃСЏ РґРµР№СЃС‚РІСѓСЋС‰РёР№ РёР»Рё Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРЅС‹Р№ ' ||
+                             CASE WHEN l_product_type = 'DEPOSIT' THEN 'СЃРѕС†РёР°Р»СЊРЅС‹Р№ РІРєР»Р°Рґ' ELSE 'СЃРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚' END,
             p_action_code => 'duplicate_check',
             p_icusnum     => l_icusnum
          );
       END IF;
 
       p_log.info(
-         p_message_text => 'Проверка дублей пройдена: у клиента ' || l_icusnum || ' нет активных/зарезервированных продуктов категории ' || cCat_Account || '/' || l_target_grp,
+         p_message_text => 'РџСЂРѕРІРµСЂРєР° РґСѓР±Р»РµР№ РїСЂРѕР№РґРµРЅР°: Сѓ РєР»РёРµРЅС‚Р° ' || l_icusnum || ' РЅРµС‚ Р°РєС‚РёРІРЅС‹С…/Р·Р°СЂРµР·РµСЂРІРёСЂРѕРІР°РЅРЅС‹С… РїСЂРѕРґСѓРєС‚РѕРІ РєР°С‚РµРіРѕСЂРёРё ' || cCat_Account || '/' || l_target_grp,
          p_action_code  => 'duplicate_check'
       );
 
-      -- Шаг 4: Дополнительные проверки клиента по справочникам
+      -- РЁР°Рі 4: Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅС‹Рµ РїСЂРѕРІРµСЂРєРё РєР»РёРµРЅС‚Р° РїРѕ СЃРїСЂР°РІРѕС‡РЅРёРєР°Рј
       l_step_res := run_Additional_Dict_Check(
          p_itm_id         => p_itm_id,
          p_icusnum        => l_icusnum,
@@ -3303,7 +3303,7 @@ IS
          RETURN l_step_res;
       END IF;
 
-      -- Шаг 5: Вилка открытия продукта (Социальный счёт или Социальный вклад)
+      -- РЁР°Рі 5: Р’РёР»РєР° РѕС‚РєСЂС‹С‚РёСЏ РїСЂРѕРґСѓРєС‚Р° (РЎРѕС†РёР°Р»СЊРЅС‹Р№ СЃС‡С‘С‚ РёР»Рё РЎРѕС†РёР°Р»СЊРЅС‹Р№ РІРєР»Р°Рґ)
       IF l_product_type = 'DEPOSIT' THEN
          l_step_res := open_Social_Deposit(
             p_item     => l_item,
@@ -3327,16 +3327,16 @@ IS
          RETURN l_step_res;
       END IF;
 
-      -- Шаг 6: Вызов базовой ФПЗ MIEDO.202.CHECK (если она заведена в справочнике ФПЗ)
+      -- РЁР°Рі 6: Р’С‹Р·РѕРІ Р±Р°Р·РѕРІРѕР№ Р¤РџР— MIEDO.202.CHECK (РµСЃР»Рё РѕРЅР° Р·Р°РІРµРґРµРЅР° РІ СЃРїСЂР°РІРѕС‡РЅРёРєРµ Р¤РџР—)
       BEGIN
          l_fps_result := call_Fps_Check(p_itm_id);
 
          p_log.info(
-            p_message_text => 'Ответ финальной ФПЗ ' || cFps_Check || ': [' || NVL(l_fps_result, 'NULL') || ']',
+            p_message_text => 'РћС‚РІРµС‚ С„РёРЅР°Р»СЊРЅРѕР№ Р¤РџР— ' || cFps_Check || ': [' || NVL(l_fps_result, 'NULL') || ']',
             p_action_code  => 'fps_check'
          );
 
-         IF l_fps_result IS NOT NULL AND UPPER(SUBSTR(TRIM(l_fps_result), 1, 2)) NOT IN ('OK', 'ОК') THEN
+         IF l_fps_result IS NOT NULL AND UPPER(SUBSTR(TRIM(l_fps_result), 1, 2)) NOT IN ('OK', 'РћРљ') THEN
             RETURN log_And_Fail(
                p_log         => p_log,
                p_code        => 'MI_0202_FPS_REJECTED',
@@ -3351,14 +3351,14 @@ IS
          WHEN OTHERS THEN
             IF is_Fps_Missing_Err(SQLERRM) THEN
                p_log.info(
-                  p_message_text => 'Базовая ФПЗ ' || cFps_Check || ' не настроена ? шаг пропущен',
+                  p_message_text => 'Р‘Р°Р·РѕРІР°СЏ Р¤РџР— ' || cFps_Check || ' РЅРµ РЅР°СЃС‚СЂРѕРµРЅР° ? С€Р°Рі РїСЂРѕРїСѓС‰РµРЅ',
                   p_action_code  => 'fps_check'
                );
             ELSE
                RETURN log_And_Fail(
                   p_log         => p_log,
                   p_code        => 'MI_0202_FPS_FAILED',
-                  p_info        => 'Ошибка вызова ФПЗ ' || cFps_Check || ': ' || SQLERRM,
+                  p_info        => 'РћС€РёР±РєР° РІС‹Р·РѕРІР° Р¤РџР— ' || cFps_Check || ': ' || SQLERRM,
                   p_action_code => 'fps_check',
                   p_icusnum     => l_icusnum,
                   p_acc         => l_account,
@@ -3369,7 +3369,7 @@ IS
 
       RETURN success_Result(
          p_code   => 'MI_0202_APPLIED',
-         p_info   => 'OK; Клиент=' || l_icusnum || '; Счет=' || l_account || '/' || l_currency,
+         p_info   => 'OK; РљР»РёРµРЅС‚=' || l_icusnum || '; РЎС‡РµС‚=' || l_account || '/' || l_currency,
          p_req_id => l_item.REQ_ID,
          p_itm_id => p_itm_id
       );
@@ -3464,7 +3464,7 @@ IS
          l_result :=
             failure_From_Cause(
                p_code  => 'MI_0202_REQUEST_HEADER_FAILED',
-               p_info  => 'Не удалось создать MI_REQ для MI_0202',
+               p_info  => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ MI_REQ РґР»СЏ MI_0202',
                p_cause => l_request_result
             );
       ELSE
@@ -3494,7 +3494,7 @@ IS
                l_result :=
                   failure_From_Cause(
                      p_code  => 'MI_0202_ITEM_FAILED',
-                     p_info  => 'Не удалось создать item для MI_0202',
+                     p_info  => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ item РґР»СЏ MI_0202',
                      p_cause => l_item_result
                   );
             ELSE
@@ -3614,7 +3614,7 @@ IS
              WHERE ITM_ID = l_itm_id;
 
             l_ntf_type_cd := CASE
-               WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'вклад') > 0
+               WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'РІРєР»Р°Рґ') > 0
                  OR INSTR(LOWER(NVL(l_agr_type, '')), 'deposit') > 0 THEN 'D'
                ELSE 'A'
             END;
@@ -3636,14 +3636,14 @@ IS
 
             IF MI_ResultCtx.is_Failed(l_ntf_result) THEN
                l_log.error(
-                  p_message_text => 'Не удалось сформировать синхронное уведомление: ' || l_ntf_result.result_info,
+                  p_message_text => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃС„РѕСЂРјРёСЂРѕРІР°С‚СЊ СЃРёРЅС…СЂРѕРЅРЅРѕРµ СѓРІРµРґРѕРјР»РµРЅРёРµ: ' || l_ntf_result.result_info,
                   p_action_code  => 'notify'
                );
             END IF;
          EXCEPTION
             WHEN OTHERS THEN
                l_log.error(
-                  p_message_text => 'Ошибка при отправке синхронного уведомления после COMMIT: ' || SQLERRM,
+                  p_message_text => 'РћС€РёР±РєР° РїСЂРё РѕС‚РїСЂР°РІРєРµ СЃРёРЅС…СЂРѕРЅРЅРѕРіРѕ СѓРІРµРґРѕРјР»РµРЅРёСЏ РїРѕСЃР»Рµ COMMIT: ' || SQLERRM,
                   p_action_code  => 'notify',
                   p_details_text => TO_CLOB(DBMS_UTILITY.FORMAT_ERROR_BACKTRACE)
                );
@@ -3678,7 +3678,7 @@ IS
             BEGIN
                SELECT AGREEMENT_TYPE INTO l_agr_type FROM MI_0202 WHERE ITM_ID = l_itm_id;
                l_ntf_type_cd := CASE
-                  WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'вклад') > 0
+                  WHEN INSTR(LOWER(NVL(l_agr_type, '')), 'РІРєР»Р°Рґ') > 0
                      OR INSTR(LOWER(NVL(l_agr_type, '')), 'deposit') > 0 THEN 'D'
                         ELSE 'A'
                END;
@@ -3692,7 +3692,7 @@ IS
                
                IF MI_ResultCtx.is_Failed(l_ntf_result) THEN
                   l_log.error(
-                     p_message_text => 'Не удалось сформировать уведомление о технической ошибке: ' || l_ntf_result.result_info,
+                     p_message_text => 'РќРµ СѓРґР°Р»РѕСЃСЊ СЃС„РѕСЂРјРёСЂРѕРІР°С‚СЊ СѓРІРµРґРѕРјР»РµРЅРёРµ Рѕ С‚РµС…РЅРёС‡РµСЃРєРѕР№ РѕС€РёР±РєРµ: ' || l_ntf_result.result_info,
                      p_action_code  => 'notify'
                   );
                END IF;
@@ -3713,7 +3713,7 @@ IS
                p_sqlcode => l_sqlcode,
                p_sqlerrm => l_sqlerrm,
                p_code    => 'MI_0202_APPLY_FAILED',
-               p_info    => 'Ошибка применения MI_0202 request',
+               p_info    => 'РћС€РёР±РєР° РїСЂРёРјРµРЅРµРЅРёСЏ MI_0202 request',
                p_details => TO_CLOB('phase=' || l_phase)
             );
 
