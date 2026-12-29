@@ -1,7 +1,7 @@
 CREATE OR REPLACE PACKAGE MI_mbus
 IS
 
-   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.2} {15.12.2026} Sulimoff$';
+   VERSION CONSTANT VARCHAR2(100) := '$Id: {1.4.3} {29.12.2026} Sulimoff$';
 
    RESULT_ALREADY_IN_PROGRESS CONSTANT VARCHAR2(100) := 'ALREADY_IN_PROGRESS';
    RESULT_ALREADY_SENT        CONSTANT VARCHAR2(100) := 'ALREADY_SENT';
@@ -84,6 +84,8 @@ IS
    cMultiBus_Gate  CONSTANT VARCHAR2(100) := 'r-xxl-gate';
    cRoute_Action   CONSTANT VARCHAR2(100) := 'check_route';
    cRoute_Ok       CONSTANT VARCHAR2(100) := 'ROUTE_OK';
+
+   cDefault_Out_Queue CONSTANT VARCHAR2(100) := 'AQQE$CBSNCARDOUTT';
 
    cErr_Request_Not_Found CONSTANT VARCHAR2(100)  := 'MI_MBUS.SEND_REQUEST#REQUEST_NOT_FOUND_IN_X';
    cErr_Request_Bad_Status CONSTANT VARCHAR2(100) := 'MI_MBUS.SEND_REQUEST#BAD_STATUS';
@@ -249,13 +251,15 @@ IS
          scoped_Property(
             p_inf_id   => p_inf_id,
             p_wsp_id   => p_wsp_id,
-            p_property => 'MBUS_REQUEST_QUEUE'
+            p_property => 'MBUS_REQUEST_QUEUE',
+            p_def_Value=> cDefault_Out_Queue
          );
       l_response_queue :=
          scoped_Property(
             p_inf_id   => p_inf_id,
             p_wsp_id   => p_wsp_id,
-            p_property => 'MBUS_RESPONSE_QUEUE'
+            p_property => 'MBUS_RESPONSE_QUEUE',
+            p_def_Value=> 'AQQE$CBSNCARDIN'
          );
       l_timeout_text :=
          scoped_Property(
@@ -436,7 +440,15 @@ IS
          l_response_size := DBMS_LOB.getlength(l_response_xml);
       END IF;
 
-      p_log.debug( p_message_text => 'Oracle Multi-Bus call completed', p_action_code  => 'transport', p_details_text => 'bus_result_code=' || NVL(TO_CHAR(l_bus_result, 'TM9'), '<NULL>') || '; response_size=' || TO_CHAR(l_response_size, 'TM9') );
+      p_log.debug( 
+         p_message_text => 'Oracle Multi-Bus call completed', 
+         p_action_code  => 'transport', 
+         p_details_text => 'bus_result_code=' 
+                           || NVL(TO_CHAR(l_bus_result, 'TM9'), '<NULL>') 
+                           || '; response_size=' 
+                           || TO_CHAR(l_response_size, 'TM9') 
+                           || chr(10) || 'XML:' || chr(10) || l_response_xml
+      );
 
       IF NVL(l_bus_result, -1) <> 0 THEN
       
@@ -927,12 +939,10 @@ IS
       l_log.debug(
          p_message_text => 'XXL response command prepared',
          p_action_code  => 'prepare',
-         p_details_text =>
-               'call_uuid='
-            || l_call_uuid
-            || '; request_size='
-            || DBMS_LOB.getlength(l_send_x)
+         p_details_text => 'call_uuid=' || l_call_uuid || '; request_size=' || DBMS_LOB.getlength(l_send_x)
       );
+
+l_log.variable_Value('XML', l_send_x );
 
       call_Transport(
          p_request_xml         => l_send_x,

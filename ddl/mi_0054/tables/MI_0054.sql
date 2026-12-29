@@ -1,11 +1,6 @@
 -- Назначение:
 --    один Гис-Антифрод сигнал
 --    входящий сигнал 54 и исходящий ответ 56
---
--- Prerequisites:
---    MI_REQ(REQ_ID, INF_ID, ORIGINAL_REQ_UUID);
---    global sequence S_MI_ITM;
---    tablespaces USERS and INDEXES.
 CREATE TABLE MI_0054
 (
    ITM_ID           INTEGER   DEFAULT ON NULL S_MI_ITM.NEXTVAL NOT NULL,
